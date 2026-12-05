@@ -10,6 +10,7 @@ __pycache__/
 # notebooks 
 .ipynb_checkpoints/
 notebooks/*.csv
+notebooks/
 
 # Secrets
 .env
