@@ -3,9 +3,10 @@ data_dir= 'data'
 
 [API]
 
-
 [URL]
-
+vgchartz_home_page_url = 'https://www.vgchartz.com/'
+vgchartz_url = 'https://www.vgchartz.com/gamedb/'
+rawg_url = 'https://api.rawg.io/api/games'
 
 [DATE_RANGE]
 
