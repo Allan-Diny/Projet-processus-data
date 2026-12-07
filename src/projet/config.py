@@ -27,8 +27,9 @@ def load_config(path: Path | None = None) -> Config:
     data_dir = Path(os.environ.get('DATA_DIR') or raw['PATHS']['data_dir'])
     vg_url = raw['URL']['vgchartz_url']
     vg_home_page_url =  raw['URL']['vgchartz_home_page_url']
-    rawg_api_key = (os.envron.get('RAWG_API_KEY') or raw['API']['rawg_api'])
-    rawg_url = raw['API']['rawg_url']
+    api = raw.get('API', {})
+    rawg_api_key = os.environ.get('RAWG_API_KEY') or api.get('rawg_api', '')
+    rawg_url = api.get('rawg_url') or raw['URL']['rawg_url']
 
     if not data_dir.is_absolute():
         data_dir = path.parent / data_dir 

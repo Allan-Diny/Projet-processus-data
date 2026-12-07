@@ -38,7 +38,7 @@ RAWG_URL = CONFIG.rawg_url
 PAGE_SIZE=40
 
 
-def fetch_video_games_sales(data_dir: Path) -> pd.DataFrame:
+def fetch_video_games_sales(data_dir: Path, max_pages: int | None = None) -> pd.DataFrame:
     N_TDS = 11
     TEXT_COLS = {0: "Pos", 4: "Publisher", 5: "VGChartz Score", 6: "Critic Score",
                     7: "User Score", 8: "Total Shipped", 9: "Release Date", 10: "Last Update"}
@@ -67,11 +67,16 @@ def fetch_video_games_sales(data_dir: Path) -> pd.DataFrame:
         if soup is None:
             raise RuntimeError("Loading impossible")
         first_row = soup.select_one("div#generalBody table tr")
-        links = [a.get("href") for a in first_row.select("a[href*='page=']")]
+        if first_row is None:
+            raise RuntimeError("Tableau introuvable : vérifier le sélecteur")
+        # Liens de pagination uniquement (les liens A-Z ont un paramètre alphasort)
+        links = [a.get("href") for a in first_row.select("a[href*='page=']")
+                 if "alphasort" not in a.get("href", "")]
         if not links:
             raise RuntimeError("Pagination introuvable : vérifier le sélecteur")
-        last_link = urljoin(VGCHARTZ_HOME_PAGE_URL, links[-1])
-        max_page = int(re.search(r"page=(\d+)", last_link).group(1))
+        pages = {int(re.search(r"page=(\d+)", href).group(1)): href for href in links}
+        max_page = max(pages)
+        last_link = urljoin(VGCHARTZ_HOME_PAGE_URL, pages[max_page])
         template = re.sub(r"page=\d+", "page={page}", last_link)
         return template, max_page
 
@@ -130,34 +135,47 @@ def fetch_video_games_sales(data_dir: Path) -> pd.DataFrame:
         df["Pos"] = df["Pos"].astype(int)
         return df.sort_values("Pos").reset_index(drop=True)
 
-    def scrape_vgchartz() -> tuple[pd.DataFrame, list[int]]:
+    def scrape_pages(client: httpx.Client, template: str, pages: list[int]) -> tuple[list[dict], list[int]]:
         all_rows: list[dict] = []
         failed: list[int] = []
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+            futures = {executor.submit(scrape_page, client, template, p): p for p in pages}
+            for i, future in enumerate(as_completed(futures), 1):
+                page = futures[future]
+                try:
+                    rows, rejected = future.result()
+                    all_rows.extend(rows)
+                    if rejected:
+                        print(f"Page {page} : {rejected} ligne(s) rejetée(s)")
+                except Exception as e:
+                    failed.append(page)
+                    print(f"Erreur : {e}")
+                if i % 50 == 0:
+                    print(f"{i}/{len(pages)} pages traitées")
+        return all_rows, sorted(failed)
 
+    def scrape_vgchartz() -> tuple[pd.DataFrame, list[int]]:
         with httpx.Client(headers=HEADERS, timeout=60.0, follow_redirects=True) as client:
             template, max_page = get_pagination(client)
+            if max_pages is not None:
+                max_page = min(max_page, max_pages)
             print(f"{max_page} pages à traiter")
 
-            with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-                futures = {executor.submit(scrape_page, client, template, p): p
-                           for p in range(1, max_page + 1)}
-                for i, future in enumerate(as_completed(futures), 1):
-                    page = futures[future]
-                    try:
-                        rows, rejected = future.result()
-                        all_rows.extend(rows)     
-                        if rejected:
-                            print(f"Page {page} : {rejected} ligne(s) rejetée(s)")
-                    except Exception as e:
-                        failed.append(page)
-                        print(f"Erreur : {e}")
-                    if i % 50 == 0:
-                        print(f"{i}/{max_page} pages traitées")
+            all_rows, failed = scrape_pages(client, template, list(range(1, max_page + 1)))
+            if failed:  # 2e passe : on ne relance que les pages en échec
+                print(f"Nouvelle tentative pour {len(failed)} page(s)")
+                rows, failed = scrape_pages(client, template, failed)
+                all_rows.extend(rows)
 
-        print(f"Terminé. Pages en échec : {sorted(failed) or 'aucune'}")
-        return build_dataframe(all_rows), sorted(failed)
+        print(f"Terminé. Pages en échec : {failed or 'aucune'}")
+        df = build_dataframe(all_rows)
+        if not df.empty:
+            df = df.drop_duplicates(subset="Pos").reset_index(drop=True)
+        return df, failed
 
     df, failed = scrape_vgchartz()
+    if failed:
+        print(f"ATTENTION : collecte VGChartz INCOMPLÈTE ({len(failed)} page(s) manquante(s))")
     return df
 
 
@@ -212,5 +230,7 @@ def fetch_rawg_api(data_dir: Path, max_pages: int | None = None) -> pd.DataFrame
 
 
 if __name__ == '__main__':
-    df = fetch_video_games_sales(DATA_DIR / 'frozen')
-    df.to_json(DATA_DIR / 'frozen' / 'vgchartz.json')
+    out_dir = DATA_DIR / 'frozen'
+    out_dir.mkdir(parents=True, exist_ok=True)
+    df = fetch_video_games_sales(out_dir)
+    df.to_json(out_dir / 'vgchartz.json', orient='records', force_ascii=False, indent=2)
