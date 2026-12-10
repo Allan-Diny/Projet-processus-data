@@ -108,6 +108,15 @@ uv run pytest
 Les tests n'utilisent jamais le réseau : les appels sont remplacés par des réponses préparées, et
 le scraping est testé sur un petit morceau de HTML.
 
+## Clés d'API
+
+La clé RAWG n'est jamais écrite dans un fichier suivi par Git.
+
+- **En local** : dans un fichier `.env` à la racine (déjà dans `.gitignore`) :
+  `RAWG_API_KEY=...`, puis `uv run --env-file .env python ...` (conda : `python-dotenv`).
+- **Sur GitHub** : *Settings → Secrets and variables → Actions → New repository secret*, nom
+  `RAWG_API_KEY`. Le workflow `refresh data` la reçoit comme variable d'environnement.
+
 ## Organisation du projet
 
 ```

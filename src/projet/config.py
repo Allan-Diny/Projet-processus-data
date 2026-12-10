@@ -71,6 +71,7 @@ def rawg_api_key() -> str:
     key = os.environ.get("RAWG_API_KEY")
     if not key:
         raise RuntimeError(
-            "RAWG_API_KEY is not set: put your RAWG key in this environment variable."
+            'RAWG_API_KEY is not set. See the README, section "Clés d\'API" '
+            "(.env file on your laptop, repository secret on GitHub)."
         )
     return key
