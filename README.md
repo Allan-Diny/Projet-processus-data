@@ -1,5 +1,7 @@
 # Projet processus data : jeux vidéo
 
+![tests](https://github.com/Allan-Diny/Projet-processus-data/actions/workflows/tests.yml/badge.svg)
+
 Projet de l'UE Processus Data (M2 SID, Aix-Marseille Université), qui reprend notre projet de
 Fouille de données. Question étudiée : **la presse et les joueurs jugent-ils les jeux de la même
 façon, et la note de la presse est-elle liée au succès commercial ?**
