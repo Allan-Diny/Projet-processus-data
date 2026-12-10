@@ -1,28 +1,38 @@
 [project]
 name = "projet"
 version = "0.1.0"
-description = "Add your description here"
+description = "Video games: press reviews, player reviews and sales (VGChartz + RAWG)"
 readme = "README.md"
 authors = [
-    { name = "Allan", email = "adiny734@gmail.com" }
+    { name = "Allan Diny", email = "adiny734@gmail.com" },
+    { name = "Wael Hilal", email = "waelhilal04@gmail.com" },
 ]
-requires-python = ">=3.15"
+requires-python = ">=3.12"
 dependencies = [
-    "beautifulsoup4>=4.15.0",
-    "jupyter>=1.1.1",
-    "lab>=8.11",
-    "lxml>=6.2.1",
-    "pandas>=3.1.2",
+    "pandas>=2.2,<3",  # same constraint as the course project (Evidently, TP6)
+    "requests>=2.31",
+    "httpx>=0.27",
+    "beautifulsoup4>=4.12",
+    "lxml>=5",
 ]
 
-[project.scripts]
-projet = "projet:main"
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "jupyterlab>=4",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]
 build-backend = "uv_build"
 
-[dependency-groups]
-dev = [
-    "ruff>=0.17.6",
-]
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["notebooks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

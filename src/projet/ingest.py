@@ -1,77 +1,87 @@
-import io
-from datetime import date
-from pathlib import Path
-from concurrent.futures import ThreadPoolExecutor, as_completed
+"""Collect the raw data: VGChartz (scraping) and RAWG (API).
 
-import pandas as pd
-import httpx
-from projet.config import load_config
+python -m projet.ingest    # scrape VGChartz into data/frozen/vgchartz.json (about 25 minutes)
+"""
 
-from bs4 import BeautifulSoup
 import random
-import time
-import requests
-
-from urllib.parse import urljoin
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
+from urllib.parse import urljoin
 
-CONFIG = load_config() # Config form Config.toml
-DATA_DIR = CONFIG.data_dir # data directory
+import httpx
+import pandas as pd
+import requests
+from bs4 import BeautifulSoup
 
-"""VGCHARTZ"""
-VGCHARTZ_URL = CONFIG.vg_url
-VGCHARTZ_HOME_PAGE_URL = CONFIG.vg_hp_url
+from projet.config import load_config, rawg_api_key
 
-HEADERS={
-         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                  "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7",
-    }
+CONFIG = load_config()  # Config from config.toml
+DATA_DIR = CONFIG.data_dir  # data directory
 
-MAX_RETRIES = 4
-MAX_WORKERS = 4
+# VGCHARTZ
+VGCHARTZ_URL = CONFIG.vgchartz.gamedb_url
+VGCHARTZ_HOME_PAGE_URL = CONFIG.vgchartz.home_page_url
 
-"""RAWG API"""
-RAWG_API_KEY = CONFIG.rawg_api_key
-RAWG_URL = CONFIG.rawg_url
-PAGE_SIZE=40
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7",
+}
+
+MAX_RETRIES = CONFIG.vgchartz.max_retries
+MAX_WORKERS = CONFIG.vgchartz.max_workers
+
+# RAWG API
+RAWG_URL = CONFIG.rawg.url
+PAGE_SIZE = CONFIG.rawg.page_size
 
 
 def fetch_video_games_sales(data_dir: Path, max_pages: int | None = None) -> pd.DataFrame:
     N_TDS = 11
-    TEXT_COLS = {0: "Pos", 4: "Publisher", 5: "VGChartz Score", 6: "Critic Score",
-                    7: "User Score", 8: "Total Shipped", 9: "Release Date", 10: "Last Update"}
+    TEXT_COLS = {
+        0: "Pos",
+        4: "Publisher",
+        5: "VGChartz Score",
+        6: "Critic Score",
+        7: "User Score",
+        8: "Total Shipped",
+        9: "Release Date",
+        10: "Last Update",
+    }
 
-
-    def fetch_soup(client: httpx.Client, url:str) -> BeautifulSoup | None:
+    def fetch_soup(client: httpx.Client, url: str) -> BeautifulSoup | None:
         """Download a page and return a BeautifulSoup instance from VGChartz site"""
         for attempt in range(MAX_RETRIES):
             try:
-                response = client.get(url)                       
+                response = client.get(url)
                 if 400 <= response.status_code < 500 and response.status_code != 429:
                     print(f"HTTP {response.status_code} (dropout) : {url}")
                     return None
                 response.raise_for_status()
-                return BeautifulSoup(response.text, 'lxml')      
+                return BeautifulSoup(response.text, "lxml")
             except httpx.HTTPError as e:
-                wait = 2 ** attempt + random.uniform(0,1)
+                wait = 2**attempt + random.uniform(0, 1)
                 print(f"Attempt {attempt + 1} / {MAX_RETRIES} failed ({e}) -> break {wait:.1f}s")
                 time.sleep(wait)
         return None
 
-
-    def get_pagination(client: httpx.Client) -> tuple[str,int]:
+    def get_pagination(client: httpx.Client) -> tuple[str, int]:
         """Load number of pages from the site VGChartz"""
-        soup = fetch_soup(client,VGCHARTZ_URL)
+        soup = fetch_soup(client, VGCHARTZ_URL)
         if soup is None:
             raise RuntimeError("Loading impossible")
         first_row = soup.select_one("div#generalBody table tr")
         if first_row is None:
             raise RuntimeError("Tableau introuvable : vérifier le sélecteur")
         # Liens de pagination uniquement (les liens A-Z ont un paramètre alphasort)
-        links = [a.get("href") for a in first_row.select("a[href*='page=']")
-                 if "alphasort" not in a.get("href", "")]
+        links = [
+            a.get("href")
+            for a in first_row.select("a[href*='page=']")
+            if "alphasort" not in a.get("href", "")
+        ]
         if not links:
             raise RuntimeError("Pagination introuvable : vérifier le sélecteur")
         pages = {int(re.search(r"page=(\d+)", href).group(1)): href for href in links}
@@ -106,7 +116,7 @@ def fetch_video_games_sales(data_dir: Path, max_pages: int | None = None) -> pd.
         rows, rejected = [], 0
         for tr in table.find_all("tr"):
             tds = tr.find_all("td", recursive=False)
-            if not tds:                                 
+            if not tds:
                 continue
             if len(tds) != N_TDS or not tds[0].get_text(strip=True).isdigit():
                 rejected += 1
@@ -119,7 +129,7 @@ def fetch_video_games_sales(data_dir: Path, max_pages: int | None = None) -> pd.
         return rows, rejected
 
     def scrape_page(client: httpx.Client, template: str, page_num: int) -> tuple[list[dict], int]:
-        time.sleep(random.uniform(0.5, 1.5))         
+        time.sleep(random.uniform(0.5, 1.5))
         soup = fetch_soup(client, template.format(page=page_num))
         if soup is None:
             raise RuntimeError(f"Page {page_num} : échec du téléchargement")
@@ -135,7 +145,9 @@ def fetch_video_games_sales(data_dir: Path, max_pages: int | None = None) -> pd.
         df["Pos"] = df["Pos"].astype(int)
         return df.sort_values("Pos").reset_index(drop=True)
 
-    def scrape_pages(client: httpx.Client, template: str, pages: list[int]) -> tuple[list[dict], list[int]]:
+    def scrape_pages(
+        client: httpx.Client, template: str, pages: list[int]
+    ) -> tuple[list[dict], list[int]]:
         all_rows: list[dict] = []
         failed: list[int] = []
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
@@ -155,7 +167,9 @@ def fetch_video_games_sales(data_dir: Path, max_pages: int | None = None) -> pd.
         return all_rows, sorted(failed)
 
     def scrape_vgchartz() -> tuple[pd.DataFrame, list[int]]:
-        with httpx.Client(headers=HEADERS, timeout=60.0, follow_redirects=True) as client:
+        with httpx.Client(
+            headers=HEADERS, timeout=CONFIG.vgchartz.timeout_seconds, follow_redirects=True
+        ) as client:
             template, max_page = get_pagination(client)
             if max_pages is not None:
                 max_page = min(max_page, max_pages)
@@ -180,12 +194,15 @@ def fetch_video_games_sales(data_dir: Path, max_pages: int | None = None) -> pd.
 
 
 def fetch_rawg_api(data_dir: Path, max_pages: int | None = None) -> pd.DataFrame:
+    api_key = rawg_api_key()  # from the RAWG_API_KEY environment variable, never from a file
 
     def request_rawg_api(params: dict) -> dict | None:
-        query_params = {"key": RAWG_API_KEY, **params}
+        query_params = {"key": api_key, **params}
         for attempt in range(MAX_RETRIES):
             try:
-                response = requests.get(RAWG_URL, params=query_params, timeout=60)
+                response = requests.get(
+                    RAWG_URL, params=query_params, timeout=CONFIG.rawg.timeout_seconds
+                )
                 if 400 <= response.status_code < 500 and response.status_code != 429:
                     print(f"HTTP {response.status_code} (abandon) : page {params.get('page')}")
                     return None
@@ -196,9 +213,6 @@ def fetch_rawg_api(data_dir: Path, max_pages: int | None = None) -> pd.DataFrame
                 print(f"Tentative {attempt + 1}/{MAX_RETRIES} échouée ({e}) -> pause {wait}s")
                 time.sleep(wait)
         return None
-
-    if not RAWG_API_KEY:
-        raise RuntimeError("Clé API RAWG manquante : vérifier la config")
 
     all_games: list[dict] = []
     page = 1
@@ -229,8 +243,8 @@ def fetch_rawg_api(data_dir: Path, max_pages: int | None = None) -> pd.DataFrame
     return df
 
 
-if __name__ == '__main__':
-    out_dir = DATA_DIR / 'frozen'
+if __name__ == "__main__":
+    out_dir = DATA_DIR / "frozen"
     out_dir.mkdir(parents=True, exist_ok=True)
     df = fetch_video_games_sales(out_dir)
-    df.to_json(out_dir / 'vgchartz.json', orient='records', force_ascii=False, indent=2)
+    df.to_json(out_dir / "vgchartz.json", orient="records", force_ascii=False, indent=2)
