@@ -1,4 +1,16 @@
 import pandas as pd
+import pytest
+import requests
+
+
+@pytest.fixture
+def no_internet(monkeypatch):
+    """Make every network call fail, to prove that a code path works offline."""
+
+    def refuse(*args, **kwargs):
+        raise requests.ConnectionError("no internet in this test")
+
+    monkeypatch.setattr(requests, "get", refuse)
 
 
 def raw_vgchartz(rows: list[dict]) -> pd.DataFrame:

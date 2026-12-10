@@ -4,8 +4,8 @@ Projet de l'UE Processus Data (M2 SID, Aix-Marseille Université), qui reprend n
 Fouille de données. Question étudiée : **la presse et les joueurs jugent-ils les jeux de la même
 façon, et la note de la presse est-elle liée au succès commercial ?**
 
-Le projet collecte les ventes et les notes des jeux vidéo, et les nettoie avec des fonctions testées
-(`src/projet/transform.py`).
+Le projet collecte les ventes et les notes des jeux vidéo, les nettoie, les valide, et produit une
+table (`data/processed/games.parquet`).
 
 Participants : Allan DINY, Wael HILAL.
 
@@ -14,9 +14,9 @@ Participants : Allan DINY, Wael HILAL.
 | Source | Contenu | Accès | Copie figée |
 |---|---|---|---|
 | [VGChartz](https://www.vgchartz.com/gamedb/) | Une ligne par jeu et par console : éditeur, notes presse et joueurs (sur 10), unités vendues (millions), date de sortie | Scraping (pas d'API) | `data/frozen/vgchartz.json` |
-| [RAWG](https://rawg.io/apidocs) | Note presse Metacritic (sur 100), note des joueurs (sur 5), nombre de votes | API, clé gratuite | pas encore collectée |
+| [RAWG](https://rawg.io/apidocs) | Note presse Metacritic (sur 100), note des joueurs (sur 5), nombre de votes | API, clé gratuite | `data/frozen/rawg.json` (créée par `python -m projet.ingest rawg`) |
 
-La copie figée de VGChartz est commitée : le nettoyage et les tests fonctionnent sans réseau.
+Les copies figées sont commitées : tout le projet fonctionne sans réseau à partir d'elles.
 VGChartz est un site scrapé : sa copie est rafraîchie à la main, avec une pause entre les
 requêtes (vérifier les conditions d'utilisation et le `robots.txt` du site avant de relancer une
 collecte complète). Données RAWG : source [RAWG](https://rawg.io).
@@ -38,25 +38,30 @@ pip install -e . --group dev
 
 Avec conda, enlever le préfixe `uv run` de toutes les commandes ci-dessous.
 
-## Nettoyage des données
+## Pipeline
 
-Les fonctions de nettoyage sont dans `src/projet/transform.py`. Depuis Python ou un notebook :
-
-```python
-import pandas as pd
-from projet.config import load_config
-from projet.transform import build_games_table, clean_vgchartz
-
-path = load_config().data_dir / "frozen" / "vgchartz.json"
-raw = pd.read_json(path, dtype=False, convert_dates=False)  # tout reste du texte, comme collecté
-games = build_games_table(clean_vgchartz(raw), None)  # None : pas encore de données RAWG
+```
+ingest   ->   validate    ->   transform     ->     validate   ->    save
 ```
 
-Refaire la copie figée de VGChartz (scraping complet, environ 25 minutes) :
+Une seule commande construit toute la table `data/processed/games.parquet` :
 
 ```bash
-uv run python -m projet.ingest
+uv run python -m projet.pipeline                       # depuis les copies figées, sans réseau
+uv run python -m projet.pipeline --source live --max-pages 5   # collecte en direct (clé RAWG nécessaire)
 ```
+
+Rafraîchir une copie figée (les nouvelles lignes remplacent les anciennes, les autres sont gardées) :
+
+```bash
+uv run python -m projet.ingest vgchartz                # scraping complet, environ 25 minutes
+uv run python -m projet.ingest vgchartz --max-pages 5  # seulement les 5 premières pages
+uv run python -m projet.ingest rawg                    # clé RAWG nécessaire (RAWG_API_KEY)
+```
+
+Le pipeline peut être relancé sans risque autant de fois qu'on veut : un jeu déjà présent dans la
+table est remplacé par sa nouvelle version, jamais dupliqué. Si les données ne respectent pas le
+schéma, la commande s'arrête avec le code 1 et rien n'est enregistré.
 
 ### Règles de nettoyage
 
@@ -98,15 +103,17 @@ uv run ruff format --check
 uv run pytest
 ```
 
-Les tests n'utilisent pas le réseau.
+Les tests n'utilisent jamais le réseau : les appels sont remplacés par des réponses préparées, et
+le scraping est testé sur un petit morceau de HTML.
 
 ## Organisation du projet
 
 ```
 pyproject.toml, uv.lock   dépendances et versions exactes
 config.toml               réglages (chemins, adresses, pages) ; aucun secret
-src/projet/               le code : config, ingest, transform
+src/projet/               le code : config, ingest, validate, transform, pipeline
 tests/                    les tests (pytest)
 notebooks/                exploration et figures ; importent les fonctions de src/projet
-data/frozen/              copie figée de VGChartz (commitée)
+data/frozen/              copies figées des sources (commitées)
+data/processed/           sorties du pipeline (non commitées)
 ```
