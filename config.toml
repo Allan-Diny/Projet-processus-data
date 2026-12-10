@@ -1,14 +1,20 @@
-[PATHS]
-data_dir= 'data'
+# Project settings. Nothing here is secret, so this file is committed to Git.
+# The data folder can be overridden with the DATA_DIR environment variable.
+# The RAWG API key is NEVER written here: it comes from the RAWG_API_KEY environment variable
+# (.env file on your laptop, repository secret on GitHub).
 
-[API]
+[paths]
+data_dir = "data"
 
-[URL]
-vgchartz_home_page_url = 'https://www.vgchartz.com/'
-vgchartz_url = 'https://www.vgchartz.com/gamedb/'
-rawg_url = 'https://api.rawg.io/api/games'
+[vgchartz]
+home_page_url = "https://www.vgchartz.com/"
+gamedb_url = "https://www.vgchartz.com/gamedb/"
+max_retries = 4
+max_workers = 4
+timeout_seconds = 60
 
-[DATE_RANGE]
+[rawg]
+url = "https://api.rawg.io/api/games"
+page_size = 40     # maximum allowed by RAWG
+timeout_seconds = 60
 
-
-[THRESHOLDS]

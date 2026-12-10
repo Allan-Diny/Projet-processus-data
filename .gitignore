@@ -6,13 +6,12 @@ __pycache__/
 .ruff_cache/
 *.egg-info/
 
-
-# notebooks 
+# Notebooks: the notebooks themselves are committed (figures and narrative),
+# but not the files they write next to them
 .ipynb_checkpoints/
 notebooks/*.csv
-notebooks/
 
-# Secrets
+# Secrets (RAWG_API_KEY)
 .env
 
 # Editors and operating systems
