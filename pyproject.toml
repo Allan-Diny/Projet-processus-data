@@ -10,6 +10,8 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "pandas>=2.2,<3",  # same constraint as the course project (Evidently, TP6)
+    "pyarrow>=16",
+    "pandera>=0.20",
     "requests>=2.31",
     "httpx>=0.27",
     "beautifulsoup4>=4.12",

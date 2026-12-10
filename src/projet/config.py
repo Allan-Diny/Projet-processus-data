@@ -22,6 +22,9 @@ class VGChartzSettings:
 class RawgSettings:
     url: str
     page_size: int
+    max_pages: int
+    metacritic: str
+    ordering: str
     timeout_seconds: float
 
 
@@ -55,6 +58,9 @@ def load_config(path: Path | None = None) -> Config:
         rawg=RawgSettings(
             url=rawg["url"],
             page_size=int(rawg["page_size"]),
+            max_pages=int(rawg["max_pages"]),
+            metacritic=str(rawg["metacritic"]),
+            ordering=str(rawg["ordering"]),
             timeout_seconds=float(rawg["timeout_seconds"]),
         ),
     )

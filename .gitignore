@@ -11,6 +11,9 @@ __pycache__/
 .ipynb_checkpoints/
 notebooks/*.csv
 
+# Data: the frozen copies (data/frozen/) are committed, the outputs of the pipeline are not.
+data/processed/
+
 # Secrets (RAWG_API_KEY)
 .env
 
