@@ -16,12 +16,12 @@ Participants : Allan DINY, Wael HILAL.
 | Source | Contenu | Accès | Copie figée |
 |---|---|---|---|
 | [VGChartz](https://www.vgchartz.com/gamedb/) | Une ligne par jeu et par console : éditeur, notes presse et joueurs (sur 10), unités vendues (millions), date de sortie | Scraping (pas d'API) | `data/frozen/vgchartz.json` |
-| [RAWG](https://rawg.io/apidocs) | Note presse Metacritic (sur 100), note des joueurs (sur 5), nombre de votes | API, clé gratuite | `data/frozen/rawg.json` (créée par `python -m projet.ingest rawg`) |
+| [RAWG](https://rawg.io/apidocs) | Note presse Metacritic (sur 100), note des joueurs (sur 5), nombre de votes | API, clé gratuite | `data/frozen/rawg.json` (créée par le premier rafraîchissement) |
 
 Les copies figées sont commitées : tout le projet fonctionne sans réseau à partir d'elles.
-VGChartz est un site scrapé : sa copie est rafraîchie à la main, avec une pause entre les
-requêtes (vérifier les conditions d'utilisation et le `robots.txt` du site avant de relancer une
-collecte complète). Données RAWG : source [RAWG](https://rawg.io).
+VGChartz est un site scrapé : il n'est **pas** scrapé automatiquement. Sa copie est rafraîchie à la
+main, avec une pause entre les requêtes (vérifier les conditions d'utilisation et le `robots.txt`
+du site avant de relancer une collecte complète). Données RAWG : source [RAWG](https://rawg.io).
 
 ## Installation
 
@@ -58,7 +58,7 @@ Rafraîchir une copie figée (les nouvelles lignes remplacent les anciennes, les
 ```bash
 uv run python -m projet.ingest vgchartz                # scraping complet, environ 25 minutes
 uv run python -m projet.ingest vgchartz --max-pages 5  # seulement les 5 premières pages
-uv run python -m projet.ingest rawg                    # clé RAWG nécessaire (RAWG_API_KEY)
+uv run --env-file .env python -m projet.ingest rawg    # clé RAWG nécessaire
 ```
 
 Le pipeline peut être relancé sans risque autant de fois qu'on veut : un jeu déjà présent dans la
@@ -108,6 +108,17 @@ uv run pytest
 Les tests n'utilisent jamais le réseau : les appels sont remplacés par des réponses préparées, et
 le scraping est testé sur un petit morceau de HTML.
 
+## Automatisation
+
+| Workflow | Quand | Ce qu'il fait |
+|---|---|---|
+| `tests` (`tests.yml`) | À chaque push et à chaque pull request | `uv sync --locked`, `ruff check`, `ruff format --check`, `pytest` |
+| `refresh data` (`refresh.yml`) | Chaque lundi à 05:17 UTC, ou à la main (bouton **Run workflow**) | Rafraîchit `data/frozen/rawg.json` depuis l'API, reconstruit la table, et commite les deux fichiers s'ils ont changé |
+
+Les résultats sont visibles dans l'onglet **Actions** de GitHub, et dans le badge en haut de ce
+README. Les commits `Refresh data AAAA-MM-JJ` de `github-actions[bot]` sont les rafraîchissements.
+Faire `git pull` au début de chaque séance de travail.
+
 ## Clés d'API
 
 La clé RAWG n'est jamais écrite dans un fichier suivi par Git.
@@ -126,5 +137,9 @@ src/projet/               le code : config, ingest, validate, transform, pipelin
 tests/                    les tests (pytest)
 notebooks/                exploration et figures ; importent les fonctions de src/projet
 data/frozen/              copies figées des sources (commitées)
-data/processed/           sorties du pipeline (non commitées)
+data/processed/           sorties du pipeline ; seule games.parquet est commitée
+.github/workflows/        tests.yml (chaque push), refresh.yml (chaque lundi)
 ```
+
+Travail en équipe : chaque modification passe par une branche et une pull request, fusionnée
+seulement quand le check `tests` est vert.
