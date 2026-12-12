@@ -128,6 +128,32 @@ La clé RAWG n'est jamais écrite dans un fichier suivi par Git.
 - **Sur GitHub** : *Settings → Secrets and variables → Actions → New repository secret*, nom
   `RAWG_API_KEY`. Le workflow `refresh data` la reçoit comme variable d'environnement.
 
+
+## Indicateurs (KPI)
+
+Les indicateurs sont définis dans `src/projet/kpis.py` : chaque KPI est une fonction, couverte par
+un test dans `tests/test_kpis.py`. Les seuils sont des constantes nommées en haut du fichier.
+
+### Liste des indicateurs
+
+| KPI (fonction) | Définition | Unité | Exclusions particulières |
+|---|---|---|---|
+| `source_coherence` | Accord entre la note presse VGChartz (×10) et le Metascore RAWG : corrélation de Spearman, écart médian, part des jeux à moins de 5 points | Spearman (−1 à 1), points, part (0 à 1) | Jeux sans les deux notes ; sans filtre de votes ni de période |
+| `median_critic_user_gap` | Écart médian presse − joueurs | points sur 100 | — |
+| `share_press_higher` | Part des jeux que la presse note strictement plus haut que les joueurs | part (0 à 1) | — |
+| `press_player_agreement` | Corrélation de Spearman entre note presse et note joueurs | −1 à 1 | — |
+| `sales_correlation` | Corrélation de Spearman entre les ventes et une autre colonne (note presse, note joueurs, nombre de votes) | −1 à 1 | Jeux sans ventes |
+| `sales_lift_press` | Ventes médianes des jeux notés plus de 90 par la presse / celles des jeux notés entre 70 (exclu) et 80 | ratio | Jeux sans ventes |
+| `sales_lift_players` | Ventes médianes des jeux notés plus de 4,5/5 par les joueurs / celles des jeux entre 3,5 (exclu) et 4 | ratio | Jeux sans ventes |
+| `quadrant_shares` | Part des jeux dans chaque quadrant : au-dessus (rang ≥ 0,5) ou en dessous de la médiane chez la presse et chez les joueurs | part (0 à 1), total = 1 | — |
+| `consensus_share` | Part des jeux en consensus positif ou négatif | part (0 à 1) | — |
+| `consensus_sales_ratio` | Ventes médianes du consensus positif / celles du consensus négatif | ratio | Jeux sans ventes |
+| `disagreement_sales_correlation` | Corrélation de Spearman entre l'intensité du désaccord (\|écart en percentiles\|) et les ventes | −1 à 1 | Jeux sans ventes |
+| `gap_by_year` | Par année de sortie : nombre de jeux, notes médianes, écart médian | jeux, points sur 100 | Années avec moins de 15 jeux (`MIN_GAMES_PER_YEAR`) |
+| `publisher_comparison` | Gros éditeurs (au moins 10 jeux dans la table) contre les autres : nombre de jeux, ventes médianes, note presse médiane, écart médian | jeux, millions, points | Jeux sans éditeur |
+| `year_end_share` | Part des jeux sortis en novembre ou décembre | part (0 à 1) | Jeux sans date de sortie |
+| `year_end_sales_ratio` | Ventes médianes des sorties de novembre-décembre / celles du reste de l'année | ratio | Jeux sans date ou sans ventes |
+
 ## Organisation du projet
 
 ```
