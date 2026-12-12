@@ -1,5 +1,4 @@
-"""Indicateurs clés calculés sur la table des jeux.
-"""
+"""Indicateurs clés calculés sur la table des jeux."""
 
 import numpy as np
 import pandas as pd
