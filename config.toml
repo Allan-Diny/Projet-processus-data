@@ -21,3 +21,20 @@ metacritic = "1,100"  # only games that have a press score
 ordering = "-added"   # most popular first
 timeout_seconds = 60
 
+
+[kpis]
+min_votes = 30                    # en dessous, la note joueurs RAWG n'est pas représentative
+study_years = [2010, 2025]        # années de sortie gardées (bornes incluses)
+rawg_rating_scale = 5             # la note joueurs RAWG est sur 5
+vgchartz_score_scale = 10         # la note presse VGChartz est sur 10
+close_scores_points = 5           # deux notes presse à moins de 5 points sont « proches »
+press_high_band = [90, 100]       # jeux acclamés par la presse (Metascore)
+press_reference_band = [70, 80]   # jeux de référence (Metascore)
+players_high_band = [4.5, 5]      # jeux adorés par les joueurs (note RAWG sur 5)
+players_reference_band = [3.5, 4] # jeux de référence (note RAWG sur 5)
+min_games_per_year = 15           # une année avec moins de jeux est exclue de gap_by_year
+big_publisher_min_games = 10      # un « gros éditeur » a au moins 10 jeux dans la table
+year_end_months = [11, 12]        # sorties de fin d'année (fêtes)
+median_rank = 0.5                 # rang en percentiles à partir duquel un jeu est « au-dessus »
+quadrant_labels = ["Consensus positif", "Presse > joueurs", "Joueurs > presse", "Consensus négatif"]
+publisher_labels = ["Gros éditeur", "Autre éditeur"]

@@ -45,7 +45,7 @@ def load_config(path: Path | None = None) -> Config:
     if not data_dir.is_absolute():
         data_dir = path.parent / data_dir
 
-    vg, rawg = raw["vgchartz"], raw["rawg"]
+    vg, rawg, kpis = raw["vgchartz"], raw["rawg"], raw["kpis"]
     return Config(
         data_dir=data_dir,
         vgchartz=VGChartzSettings(
@@ -63,7 +63,56 @@ def load_config(path: Path | None = None) -> Config:
             ordering=str(rawg["ordering"]),
             timeout_seconds=float(rawg["timeout_seconds"]),
         ),
+        kpis=KpiSettings(
+            min_votes=int(kpis["min_votes"]),
+            study_years=(int(kpis["study_years"][0]), int(kpis["study_years"][1])),
+            rawg_rating_scale=float(kpis["rawg_rating_scale"]),
+            vgchartz_score_scale=float(kpis["vgchartz_score_scale"]),
+            close_scores_points=float(kpis["close_scores_points"]),
+            press_high_band=_band(kpis["press_high_band"]),
+            press_reference_band=_band(kpis["press_reference_band"]),
+            players_high_band=_band(kpis["players_high_band"]),
+            players_reference_band=_band(kpis["players_reference_band"]),
+            min_games_per_year=int(kpis["min_games_per_year"]),
+            big_publisher_min_games=int(kpis["big_publisher_min_games"]),
+            year_end_months=tuple(int(month) for month in kpis["year_end_months"]),
+            median_rank=float(kpis["median_rank"]),
+            quadrant_labels=tuple(str(label) for label in kpis["quadrant_labels"]),
+            publisher_labels=tuple(str(label) for label in kpis["publisher_labels"]),
+        ),
     )
+
+
+@dataclass(frozen=True)
+class KpiSettings:
+    min_votes: int
+    study_years: tuple[int, int]
+    rawg_rating_scale: float
+    vgchartz_score_scale: float
+    close_scores_points: float
+    press_high_band: tuple[float, float]
+    press_reference_band: tuple[float, float]
+    players_high_band: tuple[float, float]
+    players_reference_band: tuple[float, float]
+    min_games_per_year: int
+    big_publisher_min_games: int
+    year_end_months: tuple[int, ...]
+    median_rank: float
+    quadrant_labels: tuple[str, str, str, str]
+    publisher_labels: tuple[str, str]
+
+
+@dataclass(frozen=True)
+class Config:
+    data_dir: Path
+    vgchartz: VGChartzSettings
+    rawg: RawgSettings
+    kpis: KpiSettings
+
+
+def _band(values) -> tuple[float, float]:
+    low, high = values
+    return float(low), float(high)
 
 
 def rawg_api_key() -> str:

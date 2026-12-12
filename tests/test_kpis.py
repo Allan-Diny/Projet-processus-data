@@ -1,9 +1,34 @@
 import math
+from dataclasses import replace
 
 import pandas as pd
 import pytest
 
 from projet import kpis
+from projet.config import KpiSettings, load_config
+
+SETTINGS = KpiSettings(
+    min_votes=30,
+    study_years=(2010, 2025),
+    rawg_rating_scale=5,
+    vgchartz_score_scale=10,
+    close_scores_points=5,
+    press_high_band=(90, 100),
+    press_reference_band=(70, 80),
+    players_high_band=(4.5, 5),
+    players_reference_band=(3.5, 4),
+    min_games_per_year=15,
+    big_publisher_min_games=10,
+    year_end_months=(11, 12),
+    median_rank=0.5,
+    quadrant_labels=(
+        "Consensus positif",
+        "Presse > joueurs",
+        "Joueurs > presse",
+        "Consensus négatif",
+    ),
+    publisher_labels=("Gros éditeur", "Autre éditeur"),
+)
 
 
 def games_table(rows: list[dict]) -> pd.DataFrame:
@@ -32,23 +57,23 @@ def scored(pairs: list[tuple[float, float, float]]) -> pd.DataFrame:
         {"rawg_id": i, "rawg_metacritic": press, "rawg_rating": players, "shipped_m": sales}
         for i, (press, players, sales) in enumerate(pairs)
     ]
-    return kpis.game_table(games_table(rows))
+    return kpis.game_table(games_table(rows), SETTINGS)
 
 
 def test_game_table_counts_each_rawg_game_once():
     games = games_table(
         [
             {"game_id": 1, "rawg_id": 10, "platform": "PS4"},
-            {"game_id": 2, "rawg_id": 10, "platform": "XOne"},  # même jeu, autre console
+            {"game_id": 2, "rawg_id": 10, "platform": "XOne"},
             {"game_id": 3, "rawg_id": 10, "platform": "All", "level": "all_platforms"},
-            {"game_id": 4, "rawg_id": 20, "rawg_ratings_count": 5},  # trop peu de votes
-            {"game_id": 5, "rawg_id": None},  # pas trouvé dans RAWG
-            {"game_id": 6, "rawg_id": 30, "release_year": 2005},  # hors période d'étude
+            {"game_id": 4, "rawg_id": 20, "rawg_ratings_count": 5},
+            {"game_id": 5, "rawg_id": None},
+            {"game_id": 6, "rawg_id": 30, "release_year": 2005},
         ]
     )
-    table = kpis.game_table(games)
+    table = kpis.game_table(games, SETTINGS)
     assert list(table["rawg_id"]) == [10]
-    assert table.loc[0, "players_100"] == 80.0  # 4/5 -> 80/100
+    assert table.loc[0, "players_100"] == 80.0
 
 
 def test_game_sales_prefers_the_all_platforms_total():
@@ -58,7 +83,7 @@ def test_game_sales_prefers_the_all_platforms_total():
             {"rawg_id": 1, "shipped_m": 3.0, "platform": "XOne"},
             {"rawg_id": 1, "shipped_m": 6.0, "platform": "All", "level": "all_platforms"},
             {"rawg_id": 2, "shipped_m": 1.0},
-            {"rawg_id": 2, "shipped_m": 0.5, "platform": "PC"},  # pas de total : on somme
+            {"rawg_id": 2, "shipped_m": 0.5, "platform": "PC"},
         ]
     )
     sales = kpis.game_sales(games)
@@ -69,19 +94,19 @@ def test_game_sales_prefers_the_all_platforms_total():
 def test_source_coherence():
     games = games_table(
         [
-            {"rawg_id": 1, "critic_score": 8.0, "rawg_metacritic": 80.0},  # écart 0
-            {"rawg_id": 2, "critic_score": 9.0, "rawg_metacritic": 88.0},  # écart +2
-            {"rawg_id": 3, "critic_score": 6.0, "rawg_metacritic": 70.0},  # écart -10
+            {"rawg_id": 1, "critic_score": 8.0, "rawg_metacritic": 80.0},
+            {"rawg_id": 2, "critic_score": 9.0, "rawg_metacritic": 88.0},
+            {"rawg_id": 3, "critic_score": 6.0, "rawg_metacritic": 70.0},
         ]
     )
-    result = kpis.source_coherence(games)
+    result = kpis.source_coherence(games, SETTINGS)
     assert result["spearman"] == pytest.approx(1.0)
     assert result["median_diff"] == pytest.approx(0.0)
     assert result["share_close"] == pytest.approx(2 / 3)
 
 
 def test_gap_share_and_agreement():
-    table = scored([(90.0, 4.0, 1.0), (70.0, 4.0, 1.0), (85.0, 4.0, 1.0)])  # +10, -10, +5
+    table = scored([(90.0, 4.0, 1.0), (70.0, 4.0, 1.0), (85.0, 4.0, 1.0)])
     assert kpis.median_critic_user_gap(table) == pytest.approx(5.0)
     assert kpis.share_press_higher(table) == pytest.approx(2 / 3)
 
@@ -92,7 +117,7 @@ def test_agreement_is_one_when_rankings_match():
 
 
 def test_empty_table_gives_nan():
-    table = kpis.game_table(games_table([{"rawg_ratings_count": 0}]))
+    table = kpis.game_table(games_table([{"rawg_ratings_count": 0}]), SETTINGS)
     assert math.isnan(kpis.median_critic_user_gap(table))
     assert math.isnan(kpis.press_player_agreement(table))
 
@@ -105,42 +130,39 @@ def test_sales_correlation_ignores_games_without_sales():
 def test_sales_lift_press_and_players():
     table = scored(
         [
-            (95.0, 4.8, 8.0),  # presse 90+, joueurs 4,5+
-            (75.0, 3.8, 1.0),  # presse 70-80, joueurs 3,5-4
-            (78.0, 3.9, 3.0),  # presse 70-80, joueurs 3,5-4
-            (50.0, 2.0, 100.0),  # dans aucune des deux tranches : ignoré
+            (95.0, 4.8, 8.0),
+            (75.0, 3.8, 1.0),
+            (78.0, 3.9, 3.0),
+            (50.0, 2.0, 100.0),
         ]
     )
-    assert kpis.sales_lift_press(table) == pytest.approx(8.0 / 2.0)
-    assert kpis.sales_lift_players(table) == pytest.approx(8.0 / 2.0)
+    assert kpis.sales_lift_press(table, SETTINGS) == pytest.approx(8.0 / 2.0)
+    assert kpis.sales_lift_players(table, SETTINGS) == pytest.approx(8.0 / 2.0)
 
 
 def test_quadrants_and_consensus():
-    # 4 jeux : rangs 0,25 / 0,5 / 0,75 / 1 ; « au-dessus de la médiane » = rang >= 0,5
     table = scored(
         [
-            (90.0, 4.5, 1.0),  # haut / haut : consensus positif
-            (80.0, 4.0, 1.0),  # haut / haut : consensus positif
-            (70.0, 1.0, 1.0),  # haut / bas (joueurs les plus sévères) : presse > joueurs
-            (50.0, 3.5, 1.0),  # bas (presse la plus sévère) / haut : joueurs > presse
+            (90.0, 4.5, 1.0),
+            (80.0, 4.0, 1.0),
+            (70.0, 1.0, 1.0),
+            (50.0, 3.5, 1.0),
         ]
     )
-    shares = kpis.quadrant_shares(table)
+    shares = kpis.quadrant_shares(table, SETTINGS)
     assert shares.sum() == pytest.approx(1.0)
     assert shares["Consensus positif"] == pytest.approx(0.5)
     assert shares["Presse > joueurs"] == pytest.approx(0.25)
     assert shares["Joueurs > presse"] == pytest.approx(0.25)
-    assert kpis.consensus_share(table) == pytest.approx(0.5)
+    assert kpis.consensus_share(table, SETTINGS) == pytest.approx(0.5)
 
 
 def test_consensus_sales_ratio():
     table = scored([(90.0, 4.5, 10.0), (80.0, 4.0, 2.0), (70.0, 3.5, 3.0), (50.0, 1.5, 1.0)])
-    # consensus positif : 10, 2, 3 (médiane 3) ; consensus négatif : 1
-    assert kpis.consensus_sales_ratio(table) == pytest.approx(3.0)
+    assert kpis.consensus_sales_ratio(table, SETTINGS) == pytest.approx(3.0)
 
 
 def test_disagreement_sales_correlation_sign():
-    # plus le désaccord est fort, moins le jeu se vend
     table = scored([(90.0, 4.5, 9.0), (50.0, 1.5, 8.0), (85.0, 2.0, 1.0), (60.0, 4.0, 2.0)])
     assert kpis.disagreement_sales_correlation(table) < 0
 
@@ -148,15 +170,17 @@ def test_disagreement_sales_correlation_sign():
 def test_gap_by_year_drops_small_years():
     rows = [{"rawg_id": i, "release_year": 2012, "rawg_metacritic": 84.0} for i in range(3)]
     rows.append({"rawg_id": 9, "release_year": 2020})
-    by_year = kpis.gap_by_year(kpis.game_table(games_table(rows)), min_games=2)
+    settings = replace(SETTINGS, min_games_per_year=2)
+    by_year = kpis.gap_by_year(kpis.game_table(games_table(rows), settings), settings)
     assert list(by_year.index) == [2012]
-    assert by_year.loc[2012, "gap"] == pytest.approx(4.0)  # 84 - 4 x 20
+    assert by_year.loc[2012, "gap"] == pytest.approx(4.0)
 
 
 def test_publisher_comparison():
     rows = [{"rawg_id": i, "publisher": "EA", "shipped_m": 5.0} for i in range(3)]
     rows.append({"rawg_id": 9, "publisher": "Petit Studio", "shipped_m": 0.5})
-    result = kpis.publisher_comparison(kpis.game_table(games_table(rows)), min_games=3)
+    settings = replace(SETTINGS, big_publisher_min_games=3)
+    result = kpis.publisher_comparison(kpis.game_table(games_table(rows), settings), settings)
     assert result.loc["Gros éditeur", "n"] == 3
     assert result.loc["Autre éditeur", "sales_median_m"] == 0.5
 
@@ -168,6 +192,16 @@ def test_year_end_share_and_sales():
         {"rawg_id": 3, "release_date": pd.Timestamp("2015-05-10"), "shipped_m": 3.0},
         {"rawg_id": 4, "release_date": pd.Timestamp("2015-12-01"), "shipped_m": 2.0},
     ]
-    table = kpis.game_table(games_table(rows))
-    assert kpis.year_end_share(table) == pytest.approx(0.5)
-    assert kpis.year_end_sales_ratio(table) == pytest.approx(3.0 / 2.0)
+    table = kpis.game_table(games_table(rows), SETTINGS)
+    assert kpis.year_end_share(table, SETTINGS) == pytest.approx(0.5)
+    assert kpis.year_end_sales_ratio(table, SETTINGS) == pytest.approx(3.0 / 2.0)
+
+
+def test_settings_are_read_from_config_toml():
+    assert load_config().kpis.min_votes > 0
+
+
+def test_changing_a_setting_changes_the_kpi():
+    games = games_table([{"rawg_id": 1, "rawg_ratings_count": 50}])
+    assert len(kpis.game_table(games, SETTINGS)) == 1
+    assert len(kpis.game_table(games, replace(SETTINGS, min_votes=100))) == 0

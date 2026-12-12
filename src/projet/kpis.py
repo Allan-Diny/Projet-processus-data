@@ -1,25 +1,20 @@
-"""Indicateurs clés calculés sur la table des jeux. Chaque KPI est une fonction avec un test.
-
-Les KPI « presse / joueurs » travaillent sur une ligne par jeu RAWG (voir game_table) :
-- note presse = Metascore RAWG (sur 100) ;
-- note joueurs = note RAWG (sur 5) x 20, pour la mettre sur 100 ;
-- ventes = unités expédiées (millions) d'après VGChartz, total toutes consoles du jeu.
+"""Indicateurs clés calculés sur la table des jeux.
 """
 
 import numpy as np
 import pandas as pd
 
-MIN_VOTES = 30  # en dessous, la note joueurs RAWG n'est pas représentative
-RAWG_RATING_TO_100 = 20  # note joueurs RAWG sur 5 -> sur 100, même échelle que Metacritic
-STUDY_YEARS = (2010, 2025)  # période d'étude du notebook (années de sortie complètes)
-BIG_PUBLISHER_MIN_GAMES = 10  # un « gros éditeur » a au moins 10 jeux dans la table
-MIN_GAMES_PER_YEAR = 15  # une année avec moins de jeux est trop peu représentée
-CLOSE_SCORES_POINTS = 5  # deux notes presse à moins de 5 points sont « proches »
-YEAR_END_MONTHS = (11, 12)  # sorties de fin d'année (fêtes)
-QUADRANTS = ["Consensus positif", "Presse > joueurs", "Joueurs > presse", "Consensus négatif"]
+from projet.config import KpiSettings, load_config
 
 
-#  tables de travail
+def _settings(settings: KpiSettings | None) -> KpiSettings:
+    return settings if settings is not None else load_config().kpis
+
+
+def _in_band(values: pd.Series, band: tuple[float, float]) -> pd.Series:
+    """Valeurs dans la tranche (bas, haut] : borne basse exclue, borne haute incluse."""
+    low, high = band
+    return (values > low) & (values <= high)
 
 
 def game_sales(games: pd.DataFrame) -> pd.Series:
@@ -31,34 +26,30 @@ def game_sales(games: pd.DataFrame) -> pd.Series:
     return total.combine_first(summed).rename("sales_m")
 
 
-def game_table(
-    games: pd.DataFrame, min_votes: int = MIN_VOTES, years: tuple[int, int] = STUDY_YEARS
-) -> pd.DataFrame:
-    """Une ligne par jeu RAWG, avec une note presse et une note joueurs fiables.
-
-    Exclus : les jeux sans correspondance RAWG, avec moins de min_votes votes, ou sortis hors
-    de la période years. Toutes les consoles d'un jeu reçoivent la même entrée RAWG : on n'en
-    garde qu'une, sinon un jeu sorti sur 5 consoles compterait 5 fois.
-    """
+def game_table(games: pd.DataFrame, settings: KpiSettings | None = None) -> pd.DataFrame:
+    """Une ligne par jeu RAWG, avec une note presse et une note joueurs fiables."""
+    settings = _settings(settings)
     df = games[games["level"] == "platform"]
     df = df.dropna(subset=["rawg_id", "rawg_metacritic", "rawg_rating"])
-    df = df[df["rawg_ratings_count"] >= min_votes]
-    df = df[df["release_year"].between(*years)]
+    df = df[df["rawg_ratings_count"] >= settings.min_votes]
+    df = df[df["release_year"].between(*settings.study_years)]
     df = df.sort_values("release_date").drop_duplicates("rawg_id").copy()
 
     df["press_100"] = df["rawg_metacritic"].astype(float)
-    df["players_100"] = df["rawg_rating"].astype(float) * RAWG_RATING_TO_100
+    df["players_100"] = df["rawg_rating"].astype(float) * (100 / settings.rawg_rating_scale)
     df["gap"] = df["press_100"] - df["players_100"]
     df["sales_m"] = df["rawg_id"].map(game_sales(games)).astype(float)
     # rangs en percentiles : comparables même si les deux notes n'ont pas la même distribution
     df["pct_press"] = df["press_100"].rank(pct=True)
     df["pct_players"] = df["players_100"].rank(pct=True)
     df["gap_pct"] = df["pct_press"] - df["pct_players"]
-    press_up, players_up = df["pct_press"] >= 0.5, df["pct_players"] >= 0.5
+    press_up = df["pct_press"] >= settings.median_rank
+    players_up = df["pct_players"] >= settings.median_rank
+    positive, press_higher, players_higher, negative = settings.quadrant_labels
     df["quadrant"] = np.select(
         [press_up & players_up, press_up & ~players_up, ~press_up & players_up],
-        QUADRANTS[:3],
-        default=QUADRANTS[3],
+        [positive, press_higher, players_higher],
+        default=negative,
     )
     return df.reset_index(drop=True)
 
@@ -77,29 +68,26 @@ def _median_ratio(high: pd.Series, reference: pd.Series) -> float:
     return float(high.median() / reference.median())
 
 
-# cohérence des sources
+def source_coherence(games: pd.DataFrame, settings: KpiSettings | None = None) -> dict[str, float]:
+    """Note presse VGChartz (ramenée sur 100) contre Metascore RAWG, sur les jeux notés par les
+    deux sources. Un jeu compte une fois.
 
-
-def source_coherence(games: pd.DataFrame) -> dict[str, float]:
-    """Note presse VGChartz (sur 10, x10) contre Metascore RAWG, sur les jeux notés par les deux.
-
-    Renvoie spearman (de -1 à 1), median_diff (points sur 100, VGChartz - RAWG) et
-    share_close (part des jeux à moins de CLOSE_SCORES_POINTS points). Un jeu compte une fois.
+    Renvoie spearman (de -1 à 1), median_diff (points sur 100, VGChartz - RAWG) et share_close
+    (part des jeux à moins de settings.close_scores_points points).
     """
+    settings = _settings(settings)
     df = games[games["level"] == "platform"].dropna(subset=["critic_score", "rawg_metacritic"])
     df = df.drop_duplicates("rawg_id")
     if df.empty:
         return {"spearman": float("nan"), "median_diff": float("nan"), "share_close": float("nan")}
-    vgc, rawg = df["critic_score"].astype(float) * 10, df["rawg_metacritic"].astype(float)
+    vgc = df["critic_score"].astype(float) * (100 / settings.vgchartz_score_scale)
+    rawg = df["rawg_metacritic"].astype(float)
     diff = vgc - rawg
     return {
         "spearman": _spearman(vgc, rawg),
         "median_diff": float(diff.median()),
-        "share_close": float((diff.abs() < CLOSE_SCORES_POINTS).mean()),
+        "share_close": float((diff.abs() < settings.close_scores_points).mean()),
     }
-
-
-#  presse contre joueurs
 
 
 def median_critic_user_gap(table: pd.DataFrame) -> float:
@@ -117,54 +105,58 @@ def press_player_agreement(table: pd.DataFrame) -> float:
     return _spearman(table["press_100"], table["players_100"])
 
 
-# notes et ventes
-
-
 def sales_correlation(table: pd.DataFrame, column: str) -> float:
     """Spearman entre les ventes et une colonne (press_100, players_100, rawg_ratings_count...).
     Les jeux sans ventes connues sont exclus."""
     return _spearman(table[column], table["sales_m"])
 
 
-def sales_lift_press(table: pd.DataFrame) -> float:
-    """Ventes médianes des jeux à 90+ chez la presse / celles des jeux à 70-80 (ratio)."""
+def sales_lift_press(table: pd.DataFrame, settings: KpiSettings | None = None) -> float:
+    """Ventes médianes des jeux dans settings.press_high_band / celles des jeux dans
+    settings.press_reference_band (Metascore). Ratio."""
+    settings = _settings(settings)
     press = table["press_100"]
     return _median_ratio(
-        table.loc[press > 90, "sales_m"], table.loc[(press > 70) & (press <= 80), "sales_m"]
+        table.loc[_in_band(press, settings.press_high_band), "sales_m"],
+        table.loc[_in_band(press, settings.press_reference_band), "sales_m"],
     )
 
 
-def sales_lift_players(table: pd.DataFrame) -> float:
-    """Ventes médianes des jeux à 4,5+ chez les joueurs / celles des jeux à 3,5-4 (ratio)."""
-    players = table["players_100"] / RAWG_RATING_TO_100
+def sales_lift_players(table: pd.DataFrame, settings: KpiSettings | None = None) -> float:
+    """Ventes médianes des jeux dans settings.players_high_band / celles des jeux dans
+    settings.players_reference_band (note RAWG, sur son échelle d'origine). Ratio."""
+    settings = _settings(settings)
+    players = table["rawg_rating"].astype(float)
     return _median_ratio(
-        table.loc[players > 4.5, "sales_m"],
-        table.loc[(players > 3.5) & (players <= 4), "sales_m"],
+        table.loc[_in_band(players, settings.players_high_band), "sales_m"],
+        table.loc[_in_band(players, settings.players_reference_band), "sales_m"],
     )
 
 
-# consensus
-
-
-def quadrant_shares(table: pd.DataFrame) -> pd.Series:
-    """Part des jeux (de 0 à 1) dans chaque quadrant : au-dessus ou en dessous de la médiane
-    chez la presse et chez les joueurs. Les quatre parts font 1."""
+def quadrant_shares(table: pd.DataFrame, settings: KpiSettings | None = None) -> pd.Series:
+    """Part des jeux (de 0 à 1) dans chaque quadrant de settings.quadrant_labels : au-dessus ou
+    en dessous de settings.median_rank chez la presse et chez les joueurs. Les parts font 1."""
+    settings = _settings(settings)
     counts = table["quadrant"].value_counts(normalize=True)
-    return counts.reindex(QUADRANTS, fill_value=0.0)
+    return counts.reindex(list(settings.quadrant_labels), fill_value=0.0)
 
 
-def consensus_share(table: pd.DataFrame) -> float:
+def consensus_share(table: pd.DataFrame, settings: KpiSettings | None = None) -> float:
     """Part des jeux en consensus (positif ou négatif), de 0 à 1."""
-    shares = quadrant_shares(table)
-    return float(shares["Consensus positif"] + shares["Consensus négatif"])
+    settings = _settings(settings)
+    positive, _, _, negative = settings.quadrant_labels
+    shares = quadrant_shares(table, settings)
+    return float(shares[positive] + shares[negative])
 
 
-def consensus_sales_ratio(table: pd.DataFrame) -> float:
+def consensus_sales_ratio(table: pd.DataFrame, settings: KpiSettings | None = None) -> float:
     """Ventes médianes du consensus positif / celles du consensus négatif (ratio)."""
+    settings = _settings(settings)
+    positive, _, _, negative = settings.quadrant_labels
     q = table["quadrant"]
     return _median_ratio(
-        table.loc[q == "Consensus positif", "sales_m"],
-        table.loc[q == "Consensus négatif", "sales_m"],
+        table.loc[q == positive, "sales_m"],
+        table.loc[q == negative, "sales_m"],
     )
 
 
@@ -173,33 +165,29 @@ def disagreement_sales_correlation(table: pd.DataFrame) -> float:
     return _spearman(table["gap_pct"].abs(), table["sales_m"])
 
 
-# évolution
-
-
-def gap_by_year(table: pd.DataFrame, min_games: int = MIN_GAMES_PER_YEAR) -> pd.DataFrame:
+def gap_by_year(table: pd.DataFrame, settings: KpiSettings | None = None) -> pd.DataFrame:
     """Par année de sortie : nombre de jeux, notes médianes et écart médian (points sur 100).
-    Les années avec moins de min_games jeux sont exclues."""
+    Les années avec moins de settings.min_games_per_year jeux sont exclues."""
+    settings = _settings(settings)
     by_year = table.groupby("release_year").agg(
         n=("rawg_id", "size"),
         press=("press_100", "median"),
         players=("players_100", "median"),
         gap=("gap", "median"),
     )
-    return by_year[by_year["n"] >= min_games]
+    return by_year[by_year["n"] >= settings.min_games_per_year]
 
 
-# éditeurs
-
-
-def publisher_comparison(
-    table: pd.DataFrame, min_games: int = BIG_PUBLISHER_MIN_GAMES
-) -> pd.DataFrame:
-    """Gros éditeurs (au moins min_games jeux dans la table) contre les autres : nombre de jeux,
-    ventes médianes (millions), note presse médiane et écart médian. Jeux sans éditeur exclus."""
+def publisher_comparison(table: pd.DataFrame, settings: KpiSettings | None = None) -> pd.DataFrame:
+    """Gros éditeurs (au moins settings.big_publisher_min_games jeux dans la table) contre les
+    autres : nombre de jeux, ventes médianes (millions), note presse médiane et écart médian.
+    Jeux sans éditeur exclus."""
+    settings = _settings(settings)
     df = table.dropna(subset=["publisher"])
     counts = df["publisher"].value_counts()
-    big = df["publisher"].isin(counts[counts >= min_games].index)
-    kind = np.where(big, "Gros éditeur", "Autre éditeur")
+    big = df["publisher"].isin(counts[counts >= settings.big_publisher_min_games].index)
+    big_label, other_label = settings.publisher_labels
+    kind = np.where(big, big_label, other_label)
     return df.groupby(kind).agg(
         n=("rawg_id", "size"),
         sales_median_m=("sales_m", "median"),
@@ -208,17 +196,16 @@ def publisher_comparison(
     )
 
 
-# période de sortie
-
-
-def year_end_share(table: pd.DataFrame) -> float:
-    """Part des jeux (de 0 à 1) sortis en novembre ou décembre. Jeux sans date exacte exclus."""
+def year_end_share(table: pd.DataFrame, settings: KpiSettings | None = None) -> float:
+    """Part des jeux (de 0 à 1) sortis dans settings.year_end_months. Jeux sans date exclus."""
+    settings = _settings(settings)
     months = table["release_date"].dropna().dt.month
-    return float(months.isin(YEAR_END_MONTHS).mean()) if len(months) else float("nan")
+    return float(months.isin(settings.year_end_months).mean()) if len(months) else float("nan")
 
 
-def year_end_sales_ratio(table: pd.DataFrame) -> float:
-    """Ventes médianes des sorties de novembre-décembre / celles du reste de l'année (ratio)."""
+def year_end_sales_ratio(table: pd.DataFrame, settings: KpiSettings | None = None) -> float:
+    """Ventes médianes des sorties de settings.year_end_months / celles du reste de l'année."""
+    settings = _settings(settings)
     df = table.dropna(subset=["release_date"])
-    year_end = df["release_date"].dt.month.isin(YEAR_END_MONTHS)
+    year_end = df["release_date"].dt.month.isin(settings.year_end_months)
     return _median_ratio(df.loc[year_end, "sales_m"], df.loc[~year_end, "sales_m"])
