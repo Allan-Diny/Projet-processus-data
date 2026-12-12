@@ -7,8 +7,7 @@ REFERENCE_BAND = (7.0, 8.0)  # tranche de comparaison : jeux « corrects »
 
 
 def rated_games(games: pd.DataFrame, min_votes: int = MIN_VOTES) -> pd.DataFrame:
-    """Une ligne par jeu RAWG, avec une note presse et une note joueurs fiables.
-    """
+    """Une ligne par jeu RAWG, avec une note presse et une note joueurs fiables."""
     df = games[games["level"] == "platform"]
     df = df.dropna(subset=["rawg_id", "rawg_metacritic", "rawg_rating"])
     df = df[df["rawg_ratings_count"] >= min_votes]
