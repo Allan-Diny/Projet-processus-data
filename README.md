@@ -6,8 +6,9 @@ Projet de l'UE Processus Data (M2 SID, Aix-Marseille Université), qui reprend n
 Fouille de données. Question étudiée : **la presse et les joueurs jugent-ils les jeux de la même
 façon, et la note de la presse est-elle liée au succès commercial ?**
 
-Le projet collecte les ventes et les notes des jeux vidéo, les nettoie, les valide, et produit une
-table (`data/processed/games.parquet`).
+Le projet collecte les ventes et les notes des jeux vidéo, les nettoie, les valide, produit une
+table (`data/processed/games.parquet`) et des indicateurs testés, présentés dans une application
+web (Streamlit).
 
 Participants : Allan DINY, Wael HILAL.
 
@@ -64,6 +65,10 @@ uv run --env-file .env python -m projet.ingest rawg    # clé RAWG nécessaire
 Le pipeline peut être relancé sans risque autant de fois qu'on veut : un jeu déjà présent dans la
 table est remplacé par sa nouvelle version, jamais dupliqué. Si les données ne respectent pas le
 schéma, la commande s'arrête avec le code 1 et rien n'est enregistré.
+
+À côté de la table, le pipeline écrit `data/processed/metadata.json` : date de construction,
+dernière mise à jour VGChartz, nombre de jeux RAWG et de lignes reliées. L'application s'en sert
+pour son bandeau de fraîcheur.
 
 ### Règles de nettoyage
 
@@ -154,16 +159,42 @@ un test dans `tests/test_kpis.py`. Les seuils sont des constantes nommées en ha
 | `year_end_share` | Part des jeux sortis en novembre ou décembre | part (0 à 1) | Jeux sans date de sortie |
 | `year_end_sales_ratio` | Ventes médianes des sorties de novembre-décembre / celles du reste de l'année | ratio | Jeux sans date ou sans ventes |
 
+## Application
+
+```bash
+uv run streamlit run app/streamlit_app.py      # conda : streamlit run app/streamlit_app.py
+```
+
+Le navigateur ouvre http://localhost:8501 (arrêt : Ctrl+C dans le terminal). Quatre onglets :
+
+- **Indicateurs** : les KPIs presse / joueurs et notes / ventes, avec leur définition ;
+- **Presse contre joueurs** : nuage de points des deux notes, part des consensus et désaccords,
+  écart selon l'année de sortie, les plus grands désaccords ;
+- **Ventes** : ventes médianes par tranche de note presse et de note joueurs, gros éditeurs contre
+  les autres, sorties de fin d'année ;
+- **Données** : taille de la table, cohérence entre VGChartz et RAWG, limites.
+
+Filtres (barre de gauche) : années de sortie et type d'éditeur. Un bandeau en haut indique la date
+de construction de la table ; il devient rouge au-delà de 8 jours, ce qui signale un rafraîchissement
+hebdomadaire de RAWG en panne.
+
+L'application ne collecte jamais de données : elle lit seulement des fichiers commités
+(`data/processed/games.parquet` et `metadata.json`), donc elle démarre depuis un simple clone du
+dépôt. Tous ses calculs sont des fonctions de `src/projet` (`kpis.py`, `monitoring.py`), testées ;
+le test `tests/test_app.py` vérifie qu'elle démarre et que les filtres fonctionnent.
+
 ## Organisation du projet
 
 ```
 pyproject.toml, uv.lock   dépendances et versions exactes
 config.toml               réglages (chemins, adresses, pages) ; aucun secret
-src/projet/               le code : config, ingest, validate, transform, pipeline
+src/projet/               le code : config, ingest, validate, transform, pipeline, kpis, monitoring
+app/                      l'application Streamlit
+.streamlit/config.toml    couleurs et polices de l'application
 tests/                    les tests (pytest)
 notebooks/                exploration et figures ; importent les fonctions de src/projet
 data/frozen/              copies figées des sources (commitées)
-data/processed/           sorties du pipeline ; seule games.parquet est commitée
+data/processed/           sorties du pipeline ; seules games.parquet et metadata.json sont commitées
 .github/workflows/        tests.yml (chaque push), refresh.yml (chaque lundi)
 ```
 
