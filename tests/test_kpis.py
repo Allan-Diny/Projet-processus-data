@@ -205,3 +205,46 @@ def test_changing_a_setting_changes_the_kpi():
     games = games_table([{"rawg_id": 1, "rawg_ratings_count": 50}])
     assert len(kpis.game_table(games, SETTINGS)) == 1
     assert len(kpis.game_table(games, replace(SETTINGS, min_votes=100))) == 0
+
+
+# ----------------------------------------------------------- fonctions de l'application (TP5)
+
+
+def test_publisher_kinds_and_filter_table():
+    rows = [
+        {"rawg_id": i, "publisher": "EA", "release_year": 2012 + i, "shipped_m": 1.0}
+        for i in range(3)
+    ]
+    rows.append({"rawg_id": 9, "publisher": "Petit Studio", "release_year": 2013})
+    settings = replace(SETTINGS, big_publisher_min_games=3)
+    table = kpis.game_table(games_table(rows), settings)
+
+    assert kpis.publisher_kinds(table, settings).value_counts().to_dict() == {
+        "Gros éditeur": 3,
+        "Autre éditeur": 1,
+    }
+    in_2013 = kpis.filter_table(table, years=(2013, 2013), settings=settings)
+    assert sorted(in_2013["rawg_id"]) == [1, 9]
+    big_only = kpis.filter_table(table, publisher_kind="Gros éditeur", settings=settings)
+    assert sorted(big_only["rawg_id"]) == [0, 1, 2]
+    # The type of a publisher is decided on the whole table, before the filter on years:
+    big_in_2013 = kpis.filter_table(table, (2013, 2013), "Gros éditeur", settings)
+    assert big_in_2013["rawg_id"].tolist() == [1]
+
+
+def test_median_sales_by_band_includes_the_upper_bound():
+    table = scored(
+        [(55, 3.0, 1.0), (70, 3.0, 2.0), (75, 3.0, 4.0), (95, 3.0, 9.0), (85, 3.0, None)]
+    )
+    result = kpis.median_sales_by_band(table, "press_100", (60, 70, 80, 90))
+    assert result["band"].tolist() == ["≤ 60", "60 à 70", "70 à 80", "80 à 90", "> 90"]
+    assert result["n"].tolist() == [1, 1, 1, 0, 1]  # the game without sales is not counted
+    assert result["sales_median_m"].tolist()[:3] == [1.0, 2.0, 4.0]
+
+
+def test_top_disagreements_says_who_prefers_the_game():
+    table = scored([(95, 2.0, 1.0), (50, 4.9, 1.0), (75, 3.75, 1.0), (76, 3.8, 1.0)])
+    result = kpis.top_disagreements(table, n=2)
+    assert len(result) == 2
+    preferred = dict(zip(result["press_100"], result["preferred_by"], strict=True))
+    assert preferred == {95.0: "la presse", 50.0: "les joueurs"}

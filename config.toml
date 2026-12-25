@@ -38,3 +38,5 @@ year_end_months = [11, 12]        # sorties de fin d'année (fêtes)
 median_rank = 0.5                 # rang en percentiles à partir duquel un jeu est « au-dessus »
 quadrant_labels = ["Consensus positif", "Presse > joueurs", "Joueurs > presse", "Consensus négatif"]
 publisher_labels = ["Gros éditeur", "Autre éditeur"]
+press_bands = [60, 70, 80, 90]    # tranches de Metascore : <= 60, 60-70, 70-80, 80-90, > 90
+players_bands = [3, 3.5, 4, 4.5]  # tranches de note joueurs RAWG (sur 5)

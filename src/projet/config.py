@@ -79,6 +79,8 @@ def load_config(path: Path | None = None) -> Config:
             median_rank=float(kpis["median_rank"]),
             quadrant_labels=tuple(str(label) for label in kpis["quadrant_labels"]),
             publisher_labels=tuple(str(label) for label in kpis["publisher_labels"]),
+            press_bands=tuple(float(edge) for edge in kpis["press_bands"]),
+            players_bands=tuple(float(edge) for edge in kpis["players_bands"]),
         ),
     )
 
@@ -100,6 +102,8 @@ class KpiSettings:
     median_rank: float
     quadrant_labels: tuple[str, str, str, str]
     publisher_labels: tuple[str, str]
+    press_bands: tuple[float, ...] = (60, 70, 80, 90)  # tranches de Metascore (application)
+    players_bands: tuple[float, ...] = (3, 3.5, 4, 4.5)  # tranches de note joueurs RAWG sur 5
 
 
 @dataclass(frozen=True)

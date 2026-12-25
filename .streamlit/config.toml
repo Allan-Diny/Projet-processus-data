@@ -1,0 +1,14 @@
+# Apparence de l'application : couleurs et polices, lues par Streamlit au démarrage.
+[theme]
+base = "light"
+primaryColor = "#2E86AB"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EEF3F7"
+textColor = "#1B2A38"
+font = "sans-serif"
+baseRadius = "medium"
+chartCategoricalColors = ["#2E86AB", "#F18F01", "#C73E1D", "#3B9C5A", "#6C757D"]
+
+# L'application tourne sur la machine locale : le bouton « Deploy » est masqué.
+[client]
+toolbarMode = "minimal"

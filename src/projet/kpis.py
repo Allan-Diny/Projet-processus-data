@@ -183,10 +183,7 @@ def publisher_comparison(table: pd.DataFrame, settings: KpiSettings | None = Non
     Jeux sans éditeur exclus."""
     settings = _settings(settings)
     df = table.dropna(subset=["publisher"])
-    counts = df["publisher"].value_counts()
-    big = df["publisher"].isin(counts[counts >= settings.big_publisher_min_games].index)
-    big_label, other_label = settings.publisher_labels
-    kind = np.where(big, big_label, other_label)
+    kind = publisher_kinds(df, settings)
     return df.groupby(kind).agg(
         n=("rawg_id", "size"),
         sales_median_m=("sales_m", "median"),
@@ -208,3 +205,63 @@ def year_end_sales_ratio(table: pd.DataFrame, settings: KpiSettings | None = Non
     df = table.dropna(subset=["release_date"])
     year_end = df["release_date"].dt.month.isin(settings.year_end_months)
     return _median_ratio(df.loc[year_end, "sales_m"], df.loc[~year_end, "sales_m"])
+
+
+# ----------------------------------------------------------- pour l'application (TP5)
+
+
+def publisher_kinds(table: pd.DataFrame, settings: KpiSettings | None = None) -> pd.Series:
+    """Pour chaque jeu, son type d'éditeur (settings.publisher_labels) : « gros » s'il a au moins
+    settings.big_publisher_min_games jeux dans la table. NaN pour les jeux sans éditeur."""
+    settings = _settings(settings)
+    counts = table["publisher"].value_counts()
+    big = table["publisher"].isin(counts[counts >= settings.big_publisher_min_games].index)
+    big_label, other_label = settings.publisher_labels
+    kinds = pd.Series(np.where(big, big_label, other_label), index=table.index)
+    return kinds.where(table["publisher"].notna())
+
+
+def filter_table(
+    table: pd.DataFrame,
+    years: tuple[int, int] | None = None,
+    publisher_kind: str | None = None,
+    settings: KpiSettings | None = None,
+) -> pd.DataFrame:
+    """Les jeux de game_table sortis entre years (bornes incluses) et, si publisher_kind est donné,
+    de ce type d'éditeur. Le type d'éditeur et les rangs restent ceux de la table complète."""
+    settings = _settings(settings)
+    keep = pd.Series(True, index=table.index)
+    if years is not None:
+        keep &= table["release_year"].between(*years)
+    if publisher_kind is not None:
+        keep &= publisher_kinds(table, settings) == publisher_kind
+    return table[keep].reset_index(drop=True)
+
+
+def median_sales_by_band(
+    table: pd.DataFrame, column: str, edges: tuple[float, ...]
+) -> pd.DataFrame:
+    """Par tranche de `column` (bornes `edges`, borne haute incluse) : nombre de jeux avec des
+    ventes connues et ventes médianes en millions. Colonnes : band, n, sales_median_m."""
+    labels = [f"≤ {edges[0]:g}"]
+    labels += [f"{low:g} à {high:g}" for low, high in zip(edges[:-1], edges[1:], strict=True)]
+    labels += [f"> {edges[-1]:g}"]
+    df = table.dropna(subset=[column, "sales_m"])
+    band = pd.cut(df[column].astype(float), bins=[-np.inf, *edges, np.inf], labels=labels)
+    result = (
+        df.groupby(band, observed=False)["sales_m"]
+        .agg(n="size", sales_median_m="median")
+        .reset_index(names="band")
+    )
+    result["band"] = result["band"].astype(str)
+    return result
+
+
+def top_disagreements(table: pd.DataFrame, n: int = 10) -> pd.DataFrame:
+    """Les n jeux où presse et joueurs sont le plus en désaccord (|écart en percentiles|), avec
+    qui préfère le jeu. Colonnes : title, release_year, publisher, press_100, players_100, gap,
+    sales_m, preferred_by."""
+    df = table.assign(strength=table["gap_pct"].abs()).nlargest(n, "strength")
+    df["preferred_by"] = np.where(df["gap_pct"] > 0, "la presse", "les joueurs")
+    columns = ["title", "release_year", "publisher", "press_100", "players_100", "gap", "sales_m"]
+    return df[[*columns, "preferred_by"]].reset_index(drop=True)
