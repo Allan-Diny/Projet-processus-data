@@ -40,6 +40,8 @@ jobs:
           if git diff --cached --quiet; then
             echo "No new data."
           else
+            # The build date is committed only with new data: the app shows when the data changed.
+            git add data/processed/metadata.json
             git commit -m "Refresh data $(date -u +%F)"
             git push
           fi

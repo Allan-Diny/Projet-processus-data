@@ -4,7 +4,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from projet import ingest, pipeline
+from projet import ingest, monitoring, pipeline
 
 FROZEN = Path(__file__).resolve().parents[1] / "data" / "frozen"
 
@@ -19,6 +19,13 @@ def test_pipeline_frozen_runs_offline(tmp_path, no_internet):
     table = pd.read_parquet(pipeline.run("frozen", data_dir_with_frozen_copy(tmp_path)))
     assert len(table) > 60_000
     assert (table["platform"] != "Series").all()
+
+
+def test_pipeline_writes_the_build_date_next_to_the_table(tmp_path, no_internet):
+    output = pipeline.run("frozen", data_dir_with_frozen_copy(tmp_path))
+    metadata = monitoring.load_metadata(output.parent / monitoring.METADATA_NAME)
+    assert metadata["table_rows"] == len(pd.read_parquet(output))
+    assert monitoring.freshness(metadata)["ok"]  # built a moment ago
 
 
 def test_pipeline_is_idempotent(tmp_path, no_internet):

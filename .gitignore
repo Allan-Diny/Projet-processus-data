@@ -11,8 +11,12 @@ __pycache__/
 .ipynb_checkpoints/
 notebooks/*.csv
 
-# Data: the frozen copies (data/frozen/) are committed, the outputs of the pipeline are not.
-data/processed/
+# Data: the frozen copies (data/frozen/) are committed.
+# Outputs are not, except the games table and its metadata (build date, read by the app),
+# which the scheduled workflow refreshes and commits.
+data/processed/*
+!data/processed/games.parquet
+!data/processed/metadata.json
 
 # Secrets (RAWG_API_KEY)
 .env
