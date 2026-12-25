@@ -14,7 +14,7 @@ from pathlib import Path
 import pandas as pd
 import pandera.errors
 
-from projet import ingest, transform, validate
+from projet import ingest, monitoring, transform, validate
 from projet.config import load_config, rawg_api_key
 
 logger = logging.getLogger("projet")
@@ -77,6 +77,10 @@ def run(source: str, data_dir: Path, max_pages: int | None = None) -> Path:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     result.to_parquet(output_path, index=False)
     logger.info("save: %d rows written to %s", len(result), output_path)
+
+    # When the table was built, and from what: read by the application (freshness banner).
+    metadata = monitoring.build_metadata(raw_vgchartz, raw_rawg, result)
+    monitoring.write_metadata(metadata, output_path.parent / monitoring.METADATA_NAME)
     return output_path
 
 
