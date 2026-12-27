@@ -1,4 +1,8 @@
+import json
+from datetime import UTC, datetime
+
 import pandas as pd
+import pytest
 from bs4 import BeautifulSoup
 
 from projet import ingest
@@ -87,3 +91,57 @@ def test_fetch_rawg_follows_pages_and_keeps_the_useful_fields(monkeypatch):
     assert calls[0]["metacritic"] == "1,100"
     assert list(df.columns) == ingest.RAWG_COLUMNS  # nested fields such as tags are dropped
     assert sorted(df["id"]) == [1, 2]  # the duplicate is removed
+
+
+def run_ingest(monkeypatch, data_dir, rows: list[dict], *options: str) -> None:
+    """Run `python -m projet.ingest rawg` with a prepared answer instead of the API."""
+    monkeypatch.setenv("DATA_DIR", str(data_dir))
+    monkeypatch.setenv("RAWG_API_KEY", "secret")
+    monkeypatch.setattr("sys.argv", ["ingest", "rawg", *options])
+    collected = pd.DataFrame(rows, columns=ingest.RAWG_COLUMNS)
+    monkeypatch.setattr(ingest, "fetch_rawg", lambda *args, **kwargs: collected)
+    ingest.main()
+
+
+def test_first_collection_is_recorded(tmp_path, monkeypatch):
+    run_ingest(monkeypatch, tmp_path, [{"id": 1, "name": "A"}], "--max-pages", "5")
+    entry = ingest.load_collections(tmp_path / "frozen")["rawg"]
+    assert (entry["rows_collected"], entry["rows_before"], entry["max_pages"]) == (1, 0, 5)
+    assert datetime.fromisoformat(entry["collected_at"]).utcoffset().total_seconds() == 0
+    assert not (tmp_path / "frozen" / "rawg_previous.json").exists()  # there was nothing before
+
+
+def test_collection_counts_rows_before_the_merge_and_keeps_the_previous_copy(tmp_path, monkeypatch):
+    path = tmp_path / "frozen" / ingest.RAWG_FILE
+    ingest.save_frozen(pd.DataFrame({"id": [1, 2, 3], "name": ["A", "B", "C"]}), path, "id")
+    before = path.read_bytes()
+
+    run_ingest(monkeypatch, tmp_path, [{"id": 3, "name": "C2"}])
+
+    entry = ingest.load_collections(tmp_path / "frozen")["rawg"]
+    assert (entry["rows_collected"], entry["rows_before"], entry["max_pages"]) == (1, 3, None)
+    assert len(ingest.read_raw_json(path)) == 3  # the merge hides the incomplete collection
+    assert (tmp_path / "frozen" / "rawg_previous.json").read_bytes() == before
+
+
+def test_collection_without_rows_is_an_error_and_is_recorded(tmp_path, monkeypatch):
+    path = tmp_path / "frozen" / ingest.RAWG_FILE
+    ingest.save_frozen(pd.DataFrame({"id": [1, 2], "name": ["A", "B"]}), path, "id")
+    before = path.read_bytes()
+
+    with pytest.raises(SystemExit) as exit_info:
+        run_ingest(monkeypatch, tmp_path, [])
+
+    assert exit_info.value.code  # a message: Python exits with code 1
+    assert path.read_bytes() == before
+    assert not (tmp_path / "frozen" / "rawg_previous.json").exists()
+    assert ingest.load_collections(tmp_path / "frozen")["rawg"]["rows_collected"] == 0
+
+
+def test_recording_a_source_keeps_the_other_one(tmp_path):
+    now = datetime(2026, 12, 25, tzinfo=UTC)
+    ingest.record_collection(tmp_path, "vgchartz", 10, 0, now=now)
+    ingest.record_collection(tmp_path, "rawg", 20, 5, now=now)
+    collections = json.loads((tmp_path / ingest.COLLECTIONS_FILE).read_text(encoding="utf-8"))
+    assert collections["vgchartz"]["rows_collected"] == 10
+    assert collections["rawg"]["rows_collected"] == 20

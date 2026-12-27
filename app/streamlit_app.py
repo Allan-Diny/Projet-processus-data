@@ -3,7 +3,8 @@
 Lancer en local :   streamlit run app/streamlit_app.py
 
 L'application ne collecte jamais de données pendant qu'un utilisateur attend : elle lit la table
-data/processed/games.parquet et sa date de construction (metadata.json), produites par le pipeline.
+data/processed/games.parquet et sa date de construction (metadata.json), produites par le pipeline,
+les dates de collecte (collections.json) et le résumé du monitoring (reports/monitoring.json).
 Tous les calculs sont des fonctions de src/projet, testées par pytest.
 """
 
@@ -19,11 +20,12 @@ ROOT = Path(__file__).resolve().parents[1]
 # Ajouter src/ au chemin de recherche fait marcher les imports ci-dessous dans les deux cas.
 sys.path.insert(0, str(ROOT / "src"))
 
-from projet import kpis, monitoring  # noqa: E402
+from projet import ingest, kpis, monitoring  # noqa: E402
 from projet.config import load_config  # noqa: E402
 
 TABLE = ROOT / "data" / "processed" / "games.parquet"
 METADATA = ROOT / "data" / "processed" / monitoring.METADATA_NAME
+FROZEN = ROOT / "data" / "frozen"
 BLUE, ORANGE = "#2E86AB", "#F18F01"  # les deux couleurs des graphiques
 
 st.set_page_config(
@@ -63,7 +65,17 @@ st.caption(
 )
 
 # ------------------------------------------------------------------- bandeau de fraîcheur
+# L'âge est calculé à l'affichage : un résumé ancien resterait vert si le workflow ne tournait plus.
 fresh = monitoring.freshness(metadata)
+collections = ingest.load_collections(FROZEN)
+collection_fresh = {
+    source: monitoring.collection_freshness(collections, source, metadata)
+    for source in monitoring.SOURCES
+}
+collected = {
+    source: monitoring.collected_rows(collections, source) for source in monitoring.SOURCES
+}
+rawg_fresh = collection_fresh["rawg"]
 if metadata is None:
     st.warning(
         "Date de construction de la table inconnue : lancer `python -m projet.pipeline`, "
@@ -77,12 +89,21 @@ else:
         f"{metadata['rawg_games']} jeux RAWG et d'une copie figée de VGChartz "
         f"(dernière mise à jour d'un jeu : {metadata['vgchartz_last_update']})."
     )
-    if fresh["ok"]:
+    if rawg_fresh["date"]:
+        message += f" Dernière collecte RAWG : {rawg_fresh['date'][:10]}."
+    else:
+        message += " Date de la dernière collecte RAWG inconnue."
+    if fresh["ok"] and rawg_fresh["ok"] and collected["rawg"]["ok"]:
         st.success(message, icon=":material/check_circle:")
+    elif fresh["ok"] and rawg_fresh["ok"]:
+        st.error(
+            f"{message} Cette collecte est vide ou incomplète : voir l'onglet Monitoring.",
+            icon=":material/error:",
+        )
     else:
         st.error(
-            f"{message} Plus de {monitoring.MAX_AGE_DAYS} jours : le rafraîchissement "
-            "hebdomadaire de RAWG (chaque lundi) est peut-être cassé.",
+            f"{message} Table ou collecte RAWG de plus de {monitoring.MAX_AGE_DAYS} jours, ou de "
+            "date inconnue : le rafraîchissement hebdomadaire (chaque lundi) est peut-être cassé.",
             icon=":material/error:",
         )
 
@@ -115,8 +136,8 @@ if len(table) < 10:
         icon=":material/filter_alt_off:",
     )
 
-tab_kpis, tab_scores, tab_sales, tab_data = st.tabs(
-    ["Indicateurs", "Presse contre joueurs", "Ventes", "Données"]
+tab_kpis, tab_scores, tab_sales, tab_data, tab_monitoring = st.tabs(
+    ["Indicateurs", "Presse contre joueurs", "Ventes", "Données", "Monitoring"]
 )
 
 # ------------------------------------------------------------------------- Indicateurs
@@ -319,3 +340,128 @@ with tab_data:
         "échantillon représentatif de tous les jeux.",
         icon=":material/info:",
     )
+
+# --------------------------------------------------------------------------- Monitoring
+STATES = {True: "Oui", False: "Non", None: "—"}
+
+
+def spaced(value: int | None) -> str:
+    return "—" if value is None else f"{value:,}".replace(",", " ")
+
+
+with tab_monitoring:
+    # Petit fichier, relu à chaque affichage : None tant que le monitoring n'a pas été lancé.
+    report = monitoring.load_metadata(monitoring.REPORTS_DIR / monitoring.SUMMARY_NAME)
+
+    st.subheader("Fraîcheur et lignes collectées")
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {
+                    "Source": monitoring.SOURCE_LABELS[source],
+                    "Date": (age["date"] or "inconnue")[:10],
+                    "Nature de la date": age["basis"] or "—",
+                    "Âge (jours)": age["age_days"],
+                    "Maximum (jours)": age["max_age_days"],
+                    "Assez récente": STATES[age["ok"]],
+                    "Lignes collectées": spaced(rows["rows_collected"]),
+                    "Lignes avant fusion": spaced(rows["rows_before"]),
+                    "Collecte": rows["status"],
+                    "Si le contrôle échoue": "Workflow en échec"
+                    if source in monitoring.BLOCKING_SOURCES
+                    else "Avertissement",
+                }
+                for source, age in collection_fresh.items()
+                for rows in [collected[source]]
+            ]
+        ),
+        hide_index=True,
+    )
+    st.caption(
+        "Âges calculés à l'ouverture de la page. Une collecte est incomplète quand elle donne "
+        f"moins de {monitoring.MIN_ROWS_RATIO:.0%} des lignes déjà présentes dans la copie figée. "
+        "Une collecte sans aucune ligne met toujours le workflow en échec."
+    )
+
+    st.subheader("Alertes")
+    # Les valeurs manquantes viennent du rapport ; fraîcheur et lignes sont celles du moment.
+    current = {
+        "freshness": collection_fresh,
+        "collected_rows": collected,
+        "missing_values": report["missing_values"] if report else {},
+    }
+    problems, notices = monitoring.failed_checks(current), monitoring.warnings(current)
+    for problem in problems:
+        st.error(problem, icon=":material/error:")
+    for notice in notices:
+        st.warning(notice, icon=":material/warning:")
+    if not problems and not notices:
+        st.success("Aucune alerte.", icon=":material/check_circle:")
+
+    if report is None:
+        st.info(
+            "Pas encore de rapport (valeurs manquantes, dérive) : lancer "
+            "`python -m projet.monitoring`, puis commiter `reports/monitoring.json`.",
+            icon=":material/info:",
+        )
+    else:
+        st.caption(
+            f"Rapport du {report['generated_at'][:16].replace('T', ' ')} UTC, pour les valeurs "
+            "manquantes et la dérive."
+        )
+        st.subheader("Valeurs manquantes par colonne")
+        tables = {"games": "Table des jeux", "rawg": "RAWG brut"}
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {
+                        "Table": tables[name],
+                        "Colonne": column,
+                        "Manquantes": 100 * result["missing_share"],
+                        "Seuil": 100 * result["max_share"],
+                        "Sous le seuil": STATES[result["ok"]],
+                    }
+                    for name, columns in report["missing_values"].items()
+                    for column, result in columns.items()
+                ]
+            ),
+            hide_index=True,
+            column_config={
+                "Manquantes": st.column_config.NumberColumn(format="%.1f %%"),
+                "Seuil": st.column_config.NumberColumn(format="%.1f %%"),
+            },
+        )
+
+        st.subheader("Dérive depuis la collecte précédente")
+        st.caption(
+            "La dérive est un signal à examiner, pas une panne : de nouvelles sorties ou de "
+            "nouveaux votes peuvent déplacer les distributions. Elle ne bloque jamais le workflow. "
+            f"Score : distance entre les deux collectes, signalée au-dessus de "
+            f"{monitoring.DRIFT_THRESHOLD:g}."
+        )
+        for source, drift in report["drift"].items():
+            label = monitoring.SOURCE_LABELS[source]
+            if drift["reason"]:
+                st.info(f"{label} : dérive {drift['status']} ({drift['reason']}).")
+            if drift["rows"]:
+                rows = drift["rows"]
+                st.markdown(
+                    f"**{label}** : {spaced(rows['previous'])} lignes avant la dernière collecte, "
+                    f"{spaced(rows['current'])} après (variation signalée au-delà de "
+                    f"± {rows['max_change']:.0%} : {STATES[rows['drifted']].lower()})."
+                )
+            if drift["columns"]:
+                st.dataframe(
+                    pd.DataFrame(
+                        [
+                            {
+                                "Colonne": column,
+                                "Score": result["score"],
+                                "Seuil": result["threshold"],
+                                "Dérive": STATES[result["drifted"]],
+                            }
+                            for column, result in drift["columns"].items()
+                        ]
+                    ),
+                    hide_index=True,
+                )
