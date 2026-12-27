@@ -30,18 +30,40 @@ jobs:
           RAWG_API_KEY: ${{ secrets.RAWG_API_KEY }}
 
       - name: Build the games table from the frozen copies
+        id: build
         run: uv run python -m projet.pipeline --source frozen
 
-      - name: Commit the refreshed files, if they changed
+      # always(): the report is most useful on the day the collection fails.
+      - name: Monitor the data (fails the run if RAWG is stale, incomplete, or has lost a column)
+        if: always()
+        run: uv run python -m projet.monitoring --check
+
+      - name: Keep the full monitoring pages for 14 days
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: monitoring-report
+          path: reports/*.html
+          retention-days: 14
+
+      # always(): a red check must not hide the summary from the application. The record of the
+      # collection and the monitoring summary are committed in every case. The data and the build
+      # date are committed only if the pipeline accepted the data.
+      - name: Commit the refreshed files and the monitoring summary, if they changed
+        if: always()
+        env:
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/frozen/rawg.json data/processed/games.parquet
+          git add data/frozen/collections.json reports/monitoring.json
+          if [ "$BUILD_OUTCOME" = "success" ]; then
+            git add data/frozen/rawg.json data/frozen/rawg_previous.json
+            git add data/processed/games.parquet data/processed/metadata.json
+          fi
           if git diff --cached --quiet; then
             echo "No new data."
           else
-            # The build date is committed only with new data: the app shows when the data changed.
-            git add data/processed/metadata.json
             git commit -m "Refresh data $(date -u +%F)"
             git push
           fi
