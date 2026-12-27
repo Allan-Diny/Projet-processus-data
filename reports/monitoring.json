@@ -1,0 +1,165 @@
+{
+  "generated_at": "2026-12-27T15:33:41+00:00",
+  "table_rows": 66525,
+  "freshness": {
+    "rawg": {
+      "date": "2026-12-25T17:17:23+00:00",
+      "basis": "collecte",
+      "age_days": 1.9,
+      "max_age_days": 8,
+      "ok": true
+    },
+    "vgchartz": {
+      "date": "2026-12-07T07:34:10+00:00",
+      "basis": "collecte",
+      "age_days": 20.3,
+      "max_age_days": 180,
+      "ok": true
+    }
+  },
+  "collected_rows": {
+    "rawg": {
+      "rows_collected": null,
+      "rows_before": 80,
+      "ratio": null,
+      "min_ratio": 0.9,
+      "status": "non mesuré",
+      "ok": true
+    },
+    "vgchartz": {
+      "rows_collected": null,
+      "rows_before": null,
+      "ratio": null,
+      "min_ratio": 0.9,
+      "status": "non mesuré",
+      "ok": true
+    }
+  },
+  "missing_values": {
+    "games": {
+      "game_id": {
+        "missing_share": 0.0,
+        "max_share": 0.0,
+        "ok": true
+      },
+      "rank": {
+        "missing_share": 0.0,
+        "max_share": 0.0,
+        "ok": true
+      },
+      "title": {
+        "missing_share": 0.0,
+        "max_share": 0.0,
+        "ok": true
+      },
+      "title_key": {
+        "missing_share": 0.0,
+        "max_share": 0.0,
+        "ok": true
+      },
+      "platform": {
+        "missing_share": 0.0,
+        "max_share": 0.0,
+        "ok": true
+      },
+      "level": {
+        "missing_share": 0.0,
+        "max_share": 0.0,
+        "ok": true
+      },
+      "publisher": {
+        "missing_share": 0.171965,
+        "max_share": 0.22,
+        "ok": true
+      },
+      "vgchartz_score": {
+        "missing_share": 0.962225,
+        "max_share": 0.98,
+        "ok": true
+      },
+      "critic_score": {
+        "missing_share": 0.898549,
+        "max_share": 0.95,
+        "ok": true
+      },
+      "user_score": {
+        "missing_share": 0.993702,
+        "max_share": 0.997,
+        "ok": true
+      },
+      "shipped_m": {
+        "missing_share": 0.936866,
+        "max_share": 0.97,
+        "ok": true
+      },
+      "release_date": {
+        "missing_share": 0.140684,
+        "max_share": 0.19,
+        "ok": true
+      },
+      "release_year": {
+        "missing_share": 0.140684,
+        "max_share": 0.19,
+        "ok": true
+      },
+      "rawg_id": {
+        "missing_share": 0.798948,
+        "max_share": 0.85,
+        "ok": true
+      },
+      "rawg_metacritic": {
+        "missing_share": 0.798948,
+        "max_share": 0.85,
+        "ok": true
+      },
+      "rawg_rating": {
+        "missing_share": 0.80251,
+        "max_share": 0.85,
+        "ok": true
+      },
+      "rawg_ratings_count": {
+        "missing_share": 0.798948,
+        "max_share": 0.85,
+        "ok": true
+      }
+    },
+    "rawg": {
+      "metacritic": {
+        "missing_share": 0.0,
+        "max_share": 0.05,
+        "ok": true
+      },
+      "rating": {
+        "missing_share": 0.034869,
+        "max_share": 0.085,
+        "ok": true
+      },
+      "ratings_count": {
+        "missing_share": 0.0,
+        "max_share": 0.05,
+        "ok": true
+      },
+      "released": {
+        "missing_share": 0.002381,
+        "max_share": 0.05,
+        "ok": true
+      }
+    }
+  },
+  "drift": {
+    "rawg": {
+      "status": "non disponible",
+      "reason": "pas de collecte précédente à comparer",
+      "rows": null,
+      "columns": {}
+    },
+    "vgchartz": {
+      "status": "non disponible",
+      "reason": "pas de collecte précédente à comparer",
+      "rows": null,
+      "columns": {}
+    }
+  },
+  "failed_checks": [],
+  "warnings": []
+}
