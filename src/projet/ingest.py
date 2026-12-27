@@ -5,14 +5,20 @@ Refresh a frozen copy (writes data/frozen/vgchartz.json or data/frozen/rawg.json
 python -m projet.ingest vgchartz               # scrape every page (about 25 minutes)
 python -m projet.ingest vgchartz --max-pages 5
 python -m projet.ingest rawg                   # needs RAWG_API_KEY
+
+Each collection is also recorded in data/frozen/collections.json (date, rows collected), and the
+copy it replaces is kept next to it (*_previous.json): both are read by projet.monitoring.
 """
 
 import argparse
+import json
 import logging
 import random
 import re
+import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urljoin
 
@@ -27,6 +33,7 @@ logger = logging.getLogger("projet")
 
 VGCHARTZ_FILE = "vgchartz.json"
 RAWG_FILE = "rawg.json"
+COLLECTIONS_FILE = "collections.json"
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -84,6 +91,42 @@ def save_frozen(df: pd.DataFrame, path: Path, key: str) -> pd.DataFrame:
     path.parent.mkdir(parents=True, exist_ok=True)
     df.to_json(path, orient="records", force_ascii=False, indent=2)
     return df
+
+
+def previous_path(path: Path) -> Path:
+    """Where the copy before the last collection is kept: rawg.json -> rawg_previous.json."""
+    return path.with_name(f"{path.stem}_previous{path.suffix}")
+
+
+def load_collections(frozen: Path) -> dict:
+    """The last collection of each source, or {} when none was recorded."""
+    path = Path(frozen) / COLLECTIONS_FILE
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def record_collection(
+    frozen: Path,
+    source: str,
+    rows_collected: int,
+    rows_before: int,
+    max_pages: int | None = None,
+    now: datetime | None = None,
+) -> None:
+    """Write what a collection found, BEFORE the merge with the frozen copy.
+
+    The merge keeps the old rows, so the size of the frozen copy never shows a failed collection.
+    """
+    collections = load_collections(frozen)
+    collections[source] = {
+        "collected_at": (now or datetime.now(UTC)).isoformat(timespec="seconds"),
+        "rows_collected": rows_collected,
+        "rows_before": rows_before,
+        "max_pages": max_pages,
+    }
+    frozen.mkdir(parents=True, exist_ok=True)
+    (frozen / COLLECTIONS_FILE).write_text(
+        json.dumps(collections, indent=2) + "\n", encoding="utf-8"
+    )
 
 
 # ---------------------------------------------------------------- VGChartz (scraping)
@@ -308,8 +351,12 @@ def main() -> None:
     else:
         df = fetch_rawg(config.rawg, rawg_api_key(), max_pages=args.max_pages)
         path, key = frozen / RAWG_FILE, "id"
+    rows_before = len(read_raw_json(path)) if path.exists() else 0
+    record_collection(frozen, args.source, len(df), rows_before, args.max_pages)
     if df.empty:
         raise SystemExit("Nothing was collected: the frozen copy is left unchanged.")
+    if path.exists():
+        shutil.copyfile(path, previous_path(path))
     written = save_frozen(df, path, key)
     logger.info("%d rows collected, %d rows written to %s", len(df), len(written), path)
 
