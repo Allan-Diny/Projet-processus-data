@@ -1,29 +1,29 @@
 {
-  "generated_at": "2026-12-27T15:33:41+00:00",
+  "generated_at": "2026-12-28T14:27:14+00:00",
   "table_rows": 66525,
   "freshness": {
     "rawg": {
-      "date": "2026-12-25T17:17:23+00:00",
+      "date": "2026-12-28T14:27:11+00:00",
       "basis": "collecte",
-      "age_days": 1.9,
+      "age_days": 0.0,
       "max_age_days": 8,
       "ok": true
     },
     "vgchartz": {
       "date": "2026-12-07T07:34:10+00:00",
       "basis": "collecte",
-      "age_days": 20.3,
+      "age_days": 21.3,
       "max_age_days": 180,
       "ok": true
     }
   },
   "collected_rows": {
     "rawg": {
-      "rows_collected": null,
-      "rows_before": 80,
-      "ratio": null,
+      "rows_collected": 7141,
+      "rows_before": 7141,
+      "ratio": 1.0,
       "min_ratio": 0.9,
-      "status": "non mesuré",
+      "status": "complète",
       "ok": true
     },
     "vgchartz": {
@@ -148,10 +148,37 @@
   },
   "drift": {
     "rawg": {
-      "status": "non disponible",
-      "reason": "pas de collecte précédente à comparer",
-      "rows": null,
-      "columns": {}
+      "status": "calculée",
+      "reason": null,
+      "rows": {
+        "previous": 7141,
+        "current": 7141,
+        "change": 0.0,
+        "max_change": 0.1,
+        "drifted": false
+      },
+      "columns": {
+        "metacritic": {
+          "score": 0.0,
+          "threshold": 0.1,
+          "drifted": false
+        },
+        "rating": {
+          "score": 0.0,
+          "threshold": 0.1,
+          "drifted": false
+        },
+        "ratings_count": {
+          "score": 0.0,
+          "threshold": 0.1,
+          "drifted": false
+        },
+        "released_year": {
+          "score": 0.0,
+          "threshold": 0.1,
+          "drifted": false
+        }
+      }
     },
     "vgchartz": {
       "status": "non disponible",
